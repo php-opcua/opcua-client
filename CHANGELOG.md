@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- PHP 8.6 in the unit and integration test matrices.
+
 ## [v4.6.0] - 2026-09-17 Self-Healing
 
 ### Added

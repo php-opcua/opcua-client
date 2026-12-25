@@ -19,7 +19,7 @@ mainstream PHP distribution.
 
 ## Requirements
 
-- **PHP** ≥ 8.2 (tested against 8.2, 8.3, 8.4, 8.5)
+- **PHP** ≥ 8.2 (tested against 8.2, 8.3, 8.4, 8.5, 8.6)
 - **`ext-openssl`** — used for certificate parsing, signing, hashing,
   AES, and ECDH key agreement
 - **Operating system** — Linux, macOS, and Windows. CI runs the unit

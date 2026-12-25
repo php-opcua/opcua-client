@@ -49,7 +49,7 @@ This library implements the full OPC UA binary protocol stack in pure PHP: TCP t
 - **Query historical data** — pull raw logs, aggregated trends (min, max, average), or interpolated values at specific timestamps
 - **Secure everything** — 10 security policies: 6 RSA (plaintext to AES-256 with RSA-PSS) + 4 ECC (NIST P-256/P-384 and Brainpool P-256/P-384 with ECDSA/ECDH), plus anonymous, username/password, or X.509 certificate authentication <sup>*</sup>
 
-All of this with zero external dependencies beyond `ext-openssl`, and full support for PHP 8.2 through 8.5.
+All of this with zero external dependencies beyond `ext-openssl`, and full support for PHP 8.2 through 8.6.
 
 > **Note:** OPC UA relies on persistent sessions and long-lived connections. PHP's request/response model means connections are short-lived by default. For use cases like continuous monitoring or subscription polling, pair this with [`opcua-session-manager`](https://github.com/php-opcua/opcua-session-manager) to persist sessions across requests — or use it in a long-running worker process.
 >
@@ -65,7 +65,7 @@ All of this with zero external dependencies beyond `ext-openssl`, and full suppo
 
 This library is integration-tested against **[UA-.NETStandard](https://github.com/OPCFoundation/UA-.NETStandard)** — the **reference implementation** maintained by the OPC Foundation, the organization that defines the OPC UA specification.
 
-1700+ tests (1440+ unit, 290+ integration) run via [uanetstandard-test-suite](https://github.com/php-opcua/uanetstandard-test-suite) against 8 server instances covering every security policy, authentication method, data type, method call, subscription, event, alarm, and historical read defined by the spec — with 99%+ unit test code coverage. Unit tests run on **Linux, macOS, and Windows** across PHP 8.2–8.5. NodeManagement integration tests run against an additional `open62541` server (UA-.NETStandard does not implement that service set) — see [testing docs](docs/testing/integration.md).
+1700+ tests (1440+ unit, 290+ integration) run via [uanetstandard-test-suite](https://github.com/php-opcua/uanetstandard-test-suite) against 8 server instances covering every security policy, authentication method, data type, method call, subscription, event, alarm, and historical read defined by the spec — with 99%+ unit test code coverage. Unit tests run on **Linux, macOS, and Windows** across PHP 8.2–8.6. NodeManagement integration tests run against an additional `open62541` server (UA-.NETStandard does not implement that service set) — see [testing docs](docs/testing/integration.md).
 
 **This library is already used in production with real industrial equipment** in factory automation and process control environments.
 
@@ -501,7 +501,7 @@ Each Registrar automatically loads its NodeSet dependencies. Use `only: true` to
 - **Industrial-ready** — server certificate trust management, alarm event deduction, subscription recovery, auto-retry — built for certified industrial deployments.
 - **Batteries included** — browse, read, write, call, subscriptions, events, history, path resolution, batching, retry, CLI tool.
 - **Cross-platform** — tested on Linux, macOS, and Windows via CI. No FFI, no COM. Uses `DIRECTORY_SEPARATOR` and platform-aware defaults throughout.
-- **Thoroughly tested** — 1700+ tests (1440+ unit, 290+ integration), 99%+ unit test code coverage across PHP 8.2, 8.3, 8.4, and 8.5 on all three platforms.
+- **Thoroughly tested** — 1700+ tests (1440+ unit, 290+ integration), 99%+ unit test code coverage, tested on PHP 8.2, 8.3, 8.4, 8.5, and 8.6 on all three platforms.
 - **Typed everywhere** — all service responses return `public readonly` DTOs, not arrays.
 - **Session persistence** — keep OPC UA connections alive across PHP requests via [`opcua-session-manager`](https://github.com/php-opcua/opcua-session-manager).
 - **Laravel-ready** — drop-in via [`opcua-laravel-client`](https://github.com/php-opcua/laravel-opcua).
@@ -566,7 +566,7 @@ composer phpstan             # static analysis — PHPStan level 9
 composer format:check        # code style
 ```
 
-CI runs on PHP 8.2, 8.3, 8.4, and 8.5 via GitHub Actions, in three phases:
+CI runs on PHP 8.2, 8.3, 8.4, 8.5, and 8.6 via GitHub Actions, in three phases:
 format check and PHPStan in parallel, then unit tests (Linux, macOS,
 Windows), then integration tests against the Docker test servers.
 
