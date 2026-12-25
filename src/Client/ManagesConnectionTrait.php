@@ -183,7 +183,24 @@ trait ManagesConnectionTrait
      */
     public function executeWithRetry(Closure $operation): mixed
     {
-        $maxRetries = $this->autoRetry ?? 0;
+        return $this->runWithRetry($operation, null);
+    }
+
+    public function executeWithOperationRetry(string $service, Closure $operation): mixed
+    {
+        $limit = $this->operationRetries[$service] ?? null;
+
+        return $limit === null ? $this->executeWithRetry($operation) : $this->runWithRetry($operation, $limit);
+    }
+
+    /**
+     * @template T
+     * @param Closure(): T $operation
+     * @return T
+     */
+    private function runWithRetry(Closure $operation, ?int $limit): mixed
+    {
+        $maxRetries = $limit ?? $this->autoRetry ?? 0;
         $sessionRecreated = false;
 
         for ($attempt = 0; ; $attempt++) {
@@ -208,7 +225,8 @@ trait ManagesConnectionTrait
                 ]));
                 $this->reconnect();
             } catch (ServiceException $e) {
-                if (! $this->recreateExpiredSession
+                if (($limit !== null && $attempt >= $limit)
+                    || ! $this->recreateExpiredSession
                     || $sessionRecreated
                     || $this->lastEndpointUrl === null
                     || ! in_array($e->getStatusCode(), [StatusCode::BadSessionIdInvalid, 0x80260000, 0x80270000], true)) {

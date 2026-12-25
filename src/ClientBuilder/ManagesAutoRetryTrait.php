@@ -13,6 +13,9 @@ trait ManagesAutoRetryTrait
 {
     private ?int $autoRetry = null;
 
+    /** @var array{read?: ?int, write?: ?int, call?: ?int} */
+    private array $operationRetries = [];
+
     private bool $recreateExpiredSession = true;
 
     private bool $renewSecurityToken = true;
@@ -20,6 +23,23 @@ trait ManagesAutoRetryTrait
     private bool $reactivateSession = true;
 
     private ?SessionState $resumeSessionState = null;
+
+    /**
+     * Override the retry limit for each service. Null inherits the global
+     * policy. Zero prevents replay even after session expiration.
+     */
+    public function setOperationRetries(?int $read = null, ?int $write = null, ?int $call = null): self
+    {
+        foreach ([$read, $write, $call] as $limit) {
+            if ($limit !== null && $limit < 0) {
+                throw new \InvalidArgumentException('Operation retry limits must be non-negative.');
+            }
+        }
+
+        $this->operationRetries = compact('read', 'write', 'call');
+
+        return $this;
+    }
 
     /**
      * Set the maximum number of automatic reconnection retries on connection loss.

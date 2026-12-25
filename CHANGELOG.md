@@ -5,6 +5,7 @@
 ### Added
 
 - PHP 8.6 in the unit and integration test matrices.
+- Configure independent retry limits for Read, Write and Call with ClientBuilder::setOperationRetries().
 
 ### Fixed
 

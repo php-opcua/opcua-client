@@ -130,6 +130,24 @@ $value = $client->read('i=2261');   // up to 4 attempts total
 ```
 <!-- @endcode-block -->
 
+### Per-service retry limits
+
+When a response is lost, the server may already have applied a write or
+executed a method. Use the concrete ClientBuilder to allow retries on
+reads while avoiding automatic replay of writes and calls.
+
+    $builder->setOperationRetries(read: 3, write: 0, call: 0);
+
+A limit counts retries per service request, including each batch separately.
+A positive limit includes session recreation in the same budget. An explicit
+zero disables both transport retries and session replay for that service.
+Omit a limit or pass null to inherit the existing global behavior, including
+the independent expired-session recovery setting. Each setter call replaces
+the previous overrides. Other modules keep their existing behavior.
+
+After an ambiguous failure, check the device state before issuing a new
+command. This setting cannot guarantee exactly-once execution.
+
 ### What counts as recoverable
 
 The retry path triggers on transport-level failures and channel/session
