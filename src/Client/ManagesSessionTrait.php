@@ -118,10 +118,11 @@ trait ManagesSessionTrait
         $responseBody = $this->unwrapResponse($response);
         $decoder = $this->createDecoder($responseBody);
         $sessionResult = $session->decodeCreateSessionResponse($decoder);
-        $this->authenticationToken = $sessionResult['authenticationToken'];
+        $authenticationToken = $sessionResult['authenticationToken'];
+        $this->authenticationToken = $authenticationToken;
         $this->revisedSessionTimeout = $sessionResult['revisedSessionTimeout'];
         $this->logger->debug('CreateSession response: authToken={token}', $this->logContext(['token' => (string) $this->authenticationToken]));
-        $this->dispatch(fn () => new SessionCreated($this, $endpointUrl, $this->authenticationToken));
+        $this->dispatch(fn () => new SessionCreated($this, $endpointUrl, $authenticationToken));
 
         if (isset($sessionResult['serverNonce'])) {
             $this->serverNonce = $sessionResult['serverNonce'];
