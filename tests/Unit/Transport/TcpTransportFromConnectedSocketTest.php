@@ -51,6 +51,21 @@ function rcConnectedPair(): array
 
 describe('TcpTransport::fromConnectedSocket', function () {
 
+    it('waits for the fractional read timeout on an idle socket', function () {
+        [$server, $accepted, $client] = rcConnectedPair();
+        $transport = TcpTransport::fromConnectedSocket($accepted, 0.1);
+
+        try {
+            $start = hrtime(true);
+            expect(fn () => $transport->receive())->toThrow(ConnectionException::class);
+            expect(hrtime(true) - $start)->toBeGreaterThanOrEqual(50_000_000);
+        } finally {
+            $transport->close();
+            fclose($client);
+            fclose($server);
+        }
+    });
+
     it('throws ConnectionException when given a non-resource', function () {
         expect(fn () => TcpTransport::fromConnectedSocket('not a resource'))
             ->toThrow(ConnectionException::class, 'valid stream resource');
