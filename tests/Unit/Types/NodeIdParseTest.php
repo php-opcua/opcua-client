@@ -7,6 +7,22 @@ use PhpOpcua\Client\Types\NodeId;
 
 describe('NodeId::parse', function () {
 
+    it('rejects invalid numeric fields instead of selecting another node', function (string $input) {
+        expect(fn () => NodeId::parse($input))->toThrow(InvalidNodeIdException::class);
+    })->with(['ns=abc;i=23', 'ns=;i=23', 'ns=-1;s=text', 'ns=65536;i=1', 'i=', 'i=-1', 'i=47B', 'i=1e2', 'i=4294967296']);
+
+    it('checks numeric ranges for directly constructed nodes', function () {
+        expect(fn () => NodeId::numeric(0, -1))->toThrow(InvalidNodeIdException::class);
+        expect(fn () => NodeId::string(65536, 'tag'))->toThrow(InvalidNodeIdException::class);
+        expect(fn () => new NodeId(2, '47B'))->toThrow(InvalidNodeIdException::class);
+    });
+
+    it('preserves valid boundary values and string identifiers', function () {
+        expect((string) NodeId::parse('ns=65535;i=4294967295'))->toBe('ns=65535;i=4294967295');
+        expect((string) NodeId::parse('ns=02;i=000'))->toBe('ns=2;i=0');
+        expect((string) NodeId::parse('ns=2;s=47B'))->toBe('ns=2;s=47B');
+    });
+
     it('parses a numeric NodeId without namespace', function () {
         $nodeId = NodeId::parse('i=85');
 

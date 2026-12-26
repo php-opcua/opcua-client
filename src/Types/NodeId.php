@@ -30,6 +30,13 @@ final readonly class NodeId implements WireSerializable
         public int|string $identifier,
         public string $type = self::TYPE_NUMERIC,
     ) {
+        if ($namespaceIndex < 0 || $namespaceIndex > 65535) {
+            throw new InvalidNodeIdException("Namespace index outside UInt16 range: {$namespaceIndex}");
+        }
+
+        if ($type === self::TYPE_NUMERIC && ((is_string($identifier) && ! ctype_digit($identifier)) || $identifier < 0 || $identifier > 4294967295)) {
+            throw new InvalidNodeIdException("Invalid UInt32 identifier: {$identifier}");
+        }
     }
 
     /**
@@ -164,7 +171,7 @@ final readonly class NodeId implements WireSerializable
 
         if (str_starts_with($remaining, 'ns=')) {
             $semiPos = strpos($remaining, ';');
-            if ($semiPos === false) {
+            if ($semiPos === false || ! ctype_digit(substr($remaining, 3, $semiPos - 3))) {
                 throw new InvalidNodeIdException("Invalid NodeId format: {$nodeIdString}");
             }
             $namespace = (int) substr($remaining, 3, $semiPos - 3);
@@ -178,6 +185,10 @@ final readonly class NodeId implements WireSerializable
 
         $typeChar = substr($remaining, 0, $eqPos);
         $value = substr($remaining, $eqPos + 1);
+
+        if ($typeChar === 'i' && ! ctype_digit($value)) {
+            throw new InvalidNodeIdException("Invalid numeric NodeId: {$nodeIdString}");
+        }
 
         return match ($typeChar) {
             'i' => self::numeric($namespace, (int) $value),
