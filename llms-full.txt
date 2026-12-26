@@ -389,6 +389,7 @@ use PhpOpcua\Client\Cache\InMemoryCache;
 use PhpOpcua\Client\Cache\FileCache;
 
 // Default: InMemoryCache with 300s TTL (active out of the box)
+// An explicit non-positive TTL deletes the entry. Omit the TTL to use the configured default.
 
 // File-based cache (on the builder, before connect)
 $builder = ClientBuilder::create();

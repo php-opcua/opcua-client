@@ -9,6 +9,7 @@
 ### Fixed
 
 - Preserve fractional TCP read timeouts for outgoing and reverse connections.
+- Honor explicit zero and negative TTLs in both built-in caches while preserving unlimited storage for a default TTL of zero.
 
 ## [v4.6.0] - 2026-09-17 Self-Healing
 

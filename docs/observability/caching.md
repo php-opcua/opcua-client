@@ -40,6 +40,10 @@ invalidate one node across all operations with
 ## Configuring the cache
 
 `InMemoryCache` is the default, scoped to the `Client` instance.
+Both built-in caches accept a default TTL of zero for unlimited storage.
+When calling `set()` or `setMultiple()` directly, omit the TTL to use that
+default. Passing an explicit TTL of zero or less deletes the entry.
+
 Replace it with any PSR-16 implementation:
 
 <!-- @code-block language="php" label="examples/caching.php" -->
