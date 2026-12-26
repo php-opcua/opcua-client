@@ -49,6 +49,56 @@ function rcConnectedPair(): array
     return [$server, $accepted, $client];
 }
 
+/**
+ * Assert that receive() on an idle connection gives up with a read timeout after about $timeout seconds.
+ *
+ * The upper bound is loose on purpose: it only has to catch a wrong unit or an unbounded wait, not a slow CI runner.
+ */
+function rcExpectReadTimeoutAfter(TcpTransport $transport, float $timeout): void
+{
+    $start = hrtime(true);
+    expect(fn () => $transport->receive())->toThrow(ConnectionException::class, 'Read timeout');
+    $elapsed = (hrtime(true) - $start) / 1e9;
+
+    expect($elapsed)->toBeGreaterThanOrEqual($timeout - 0.05)
+        ->toBeLessThan($timeout + 3.0);
+}
+
+/**
+ * Accept a connection from a child PHP process that stays idle for 100 ms and then writes $frame.
+ *
+ * @return array{0: resource, 1: resource, 2: resource} listener, accepted socket, child process
+ */
+function rcDelayedPeer(string $frame): array
+{
+    $server = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+    if ($server === false) {
+        throw new RuntimeException("stream_socket_server failed: [{$errno}] {$errstr}");
+    }
+
+    $code = '$s = stream_socket_client("tcp://" . $argv[1], $n, $e, 5.0);'
+        . ' usleep(100000); fwrite($s, hex2bin($argv[2])); fclose($s);';
+    $process = proc_open(
+        [PHP_BINARY, '-r', $code, '--', stream_socket_get_name($server, false), bin2hex($frame)],
+        [],
+        $pipes,
+    );
+    if ($process === false) {
+        fclose($server);
+        throw new RuntimeException('proc_open failed');
+    }
+
+    $accepted = stream_socket_accept($server, 10);
+    if ($accepted === false) {
+        proc_terminate($process);
+        proc_close($process);
+        fclose($server);
+        throw new RuntimeException('stream_socket_accept failed');
+    }
+
+    return [$server, $accepted, $process];
+}
+
 describe('TcpTransport::fromConnectedSocket', function () {
 
     it('waits for the fractional read timeout on an idle socket', function () {
@@ -187,6 +237,75 @@ describe('TcpTransport::fromConnectedSocket', function () {
         } finally {
             $transport->close();
             @fclose($server);
+        }
+    });
+});
+
+describe('TcpTransport read timeout', function () {
+
+    it('honours the timeout on an accepted socket', function (float $timeout) {
+        [$server, $accepted, $client] = rcConnectedPair();
+        $transport = TcpTransport::fromConnectedSocket($accepted, $timeout);
+
+        try {
+            rcExpectReadTimeoutAfter($transport, $timeout);
+        } finally {
+            $transport->close();
+            fclose($client);
+            fclose($server);
+        }
+    })->with([
+        'below one second' => 0.25,
+        'whole seconds' => 1.0,
+        'above one second' => 1.25,
+    ]);
+
+    it('honours the timeout on an outgoing connection', function (float $timeout) {
+        $server = stream_socket_server('tcp://127.0.0.1:0');
+        [$host, $port] = explode(':', stream_socket_get_name($server, false));
+        $transport = new TcpTransport();
+
+        try {
+            $transport->connect($host, (int) $port, $timeout);
+            rcExpectReadTimeoutAfter($transport, $timeout);
+        } finally {
+            $transport->close();
+            fclose($server);
+        }
+    })->with([
+        'below one second' => 0.25,
+        'above one second' => 1.25,
+    ]);
+
+    it('receives a frame that arrives before the timeout', function (float $timeout) {
+        $frame = 'ACKF' . pack('V', 12) . "\x01\x02\x03\x04";
+        [$server, $accepted, $process] = rcDelayedPeer($frame);
+        $transport = TcpTransport::fromConnectedSocket($accepted, $timeout);
+
+        try {
+            expect($transport->receive())->toBe($frame);
+        } finally {
+            $transport->close();
+            fclose($server);
+            proc_close($process);
+        }
+    })->with([
+        'fractional timeout' => 0.9,
+        'negative timeout waits without a limit' => -1.0,
+    ]);
+
+    it('does not wait when the timeout is zero', function () {
+        [$server, $accepted, $client] = rcConnectedPair();
+        $transport = TcpTransport::fromConnectedSocket($accepted, 0.0);
+
+        try {
+            $start = hrtime(true);
+            expect(fn () => $transport->receive())->toThrow(ConnectionException::class);
+            expect((hrtime(true) - $start) / 1e9)->toBeLessThan(1.0);
+        } finally {
+            $transport->close();
+            fclose($client);
+            fclose($server);
         }
     });
 });
