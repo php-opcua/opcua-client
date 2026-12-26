@@ -6,6 +6,10 @@
 
 - PHP 8.6 in the unit and integration test matrices.
 
+### Fixed
+
+- Preserve fractional TCP read timeouts for outgoing and reverse connections.
+
 ## [v4.6.0] - 2026-09-17 Self-Healing
 
 ### Added

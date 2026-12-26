@@ -47,7 +47,7 @@ class TcpTransport implements ClientTransportInterface
             $readTimeout = self::DEFAULT_TIMEOUT;
         }
 
-        stream_set_timeout($socket, (int) $readTimeout);
+        self::setReadTimeout($socket, $readTimeout);
 
         $transport = new self();
         $transport->socket = $socket;
@@ -79,8 +79,15 @@ class TcpTransport implements ClientTransportInterface
             throw new ConnectionException("Failed to connect to {$host}:{$port}: [{$errno}] {$errstr}");
         }
 
-        stream_set_timeout($socket, (int) $timeout);
+        self::setReadTimeout($socket, $timeout);
         $this->socket = $socket;
+    }
+
+    /** @param resource $socket */
+    private static function setReadTimeout(mixed $socket, float $timeout): void
+    {
+        $microseconds = (int) round($timeout * 1_000_000);
+        stream_set_timeout($socket, intdiv($microseconds, 1_000_000), $microseconds % 1_000_000);
     }
 
     /**

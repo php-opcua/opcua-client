@@ -29,6 +29,8 @@ TCP handshake and every subsequent service call. Default: `5.0`.
 <!-- @endparam -->
 <!-- @endparams -->
 
+TCP reads support fractional seconds. For example, `setTimeout(0.25)` allows 250 ms per read.
+
 The timeout is a **per-syscall** watchdog. It does not bound the total
 duration of a service call — a server that streams a 50 MB browse
 result in 100 KB chunks, each delivered under the timeout, will keep
