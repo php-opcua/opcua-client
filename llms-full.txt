@@ -24,7 +24,7 @@ composer require php-opcua/opcua-client
 ### Features
 
 - Binary Protocol — full OPC UA binary encoding/decoding over TCP
-- Human-readable NodeId strings — all methods accept `'i=2259'` or `'ns=2;s=MyNode'` in addition to NodeId objects; invalid strings throw InvalidNodeIdException
+- Human-readable NodeId strings — all methods accept `'i=2259'` or `'ns=2;s=MyNode'` in addition to NodeId objects; invalid strings throw InvalidNodeIdException (decimal UInt16 namespace index and UInt32 numeric identifier)
 - Browse — navigate the server address space, recursive browsing with automatic continuation
 - Path Resolution — resolve paths like /Objects/MyPLC/Temperature to NodeIds
 - Read/Write — single and multi operations with all OPC UA data types, automatic write type detection (read-before-write) with PSR-16 caching and type mismatch validation, configurable via setAutoDetectWriteType()

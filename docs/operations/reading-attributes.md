@@ -41,6 +41,9 @@ if (StatusCode::isGood($dv->statusCode)) {
 <!-- @param name="$nodeId" type="NodeId|string" required -->
 The node to read. Accepts a `NodeId` instance or the string shorthand
 (`i=2261`, `ns=2;s=Tag/Path`, `ns=0;g=…GUID`).
+Namespace indexes must be decimal integers from 0 to 65535. Numeric identifiers
+(`i=`) must be decimal integers from 0 to 4294967295. Invalid values raise
+`InvalidNodeIdException` before the client sends the request.
 <!-- @endparam -->
 <!-- @param name="$attributeId" type="int" default="AttributeId::Value" -->
 Which attribute to read. Use the `AttributeId::*` constants:
