@@ -113,7 +113,7 @@ class TranslateBrowsePathModule extends ServiceModule
         $startingNodeId ??= NodeId::numeric(0, ServiceTypeId::ROOT);
 
         $normalizedPath = trim($path, '/');
-        $cacheKey = $this->kernel->buildCacheKey('resolve', $startingNodeId, md5($normalizedPath));
+        $cacheKey = $useCache ? $this->kernel->buildCacheKey('resolve', $startingNodeId, md5($normalizedPath)) : '';
 
         return $this->kernel->cachedFetch(
             $cacheKey,

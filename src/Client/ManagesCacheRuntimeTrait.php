@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PhpOpcua\Client\Client;
 
 use PhpOpcua\Client\Cache\CacheCodecInterface;
+use PhpOpcua\Client\Cache\FileCache;
 use PhpOpcua\Client\Cache\InMemoryCache;
 use PhpOpcua\Client\Event\CacheHit;
 use PhpOpcua\Client\Event\CacheMiss;
@@ -54,22 +55,15 @@ trait ManagesCacheRuntimeTrait
             return;
         }
 
-        $nodeId = $this->resolveNodeId($nodeId);
-        $prefix = $this->buildCacheKeyPrefix($nodeId);
-
-        if ($this->cache instanceof InMemoryCache) {
-            $this->invalidateByPrefix($prefix);
+        $prefix = $this->buildCacheKeyPrefix($this->resolveNodeId($nodeId));
+        if ($this->cache instanceof InMemoryCache || $this->cache instanceof FileCache) {
+            $this->cache->deleteByPrefix($prefix);
 
             return;
         }
 
-        $this->cache->delete($prefix . ':browse');
-        $this->cache->delete($prefix . ':browseAll');
-        $this->cache->delete($prefix . ':writeType');
-
-        foreach ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 26] as $attr) {
-            $this->cache->delete($prefix . ':readMeta:' . $attr);
-        }
+        // PSR-16 cannot enumerate all parameter combinations. Retire the shared node namespace.
+        $this->cache->delete($prefix);
     }
 
     /**
@@ -96,26 +90,24 @@ trait ManagesCacheRuntimeTrait
      */
     public function buildCacheKey(string $type, NodeId $nodeId, string $paramsSuffix = ''): string
     {
-        $endpointHash = md5($this->lastEndpointUrl ?? 'unknown');
-        $key = sprintf('opcua:%s:%s:%s', $endpointHash, $type, $nodeId->__toString());
-        if ($paramsSuffix !== '') {
-            $key .= ':' . $paramsSuffix;
+        $prefix = $this->buildCacheKeyPrefix($nodeId);
+        $cache = $this->getCache();
+        if ($cache !== null && ! ($cache instanceof InMemoryCache || $cache instanceof FileCache)) {
+            $namespace = $cache->get($prefix);
+            if (! is_string($namespace)) {
+                $namespace = bin2hex(random_bytes(16));
+                $cache->set($prefix, $namespace);
+            }
+
+            return hash('sha256', $namespace . ':' . $type . ':' . $paramsSuffix);
         }
 
-        return $key;
+        return $prefix . substr(hash('sha256', $type . ':' . $paramsSuffix), 0, 25);
     }
 
-    /**
-     * Build a cache key prefix for node-level invalidation.
-     *
-     * @param NodeId $nodeId The target node.
-     * @return string
-     */
     private function buildCacheKeyPrefix(NodeId $nodeId): string
     {
-        $endpointHash = md5($this->lastEndpointUrl ?? 'unknown');
-
-        return sprintf('opcua:%s:%s', $endpointHash, $nodeId->__toString());
+        return 'opcua.' . md5(($this->lastEndpointUrl ?? 'unknown') . "\0" . $nodeId) . '.';
     }
 
     /**
@@ -198,19 +190,6 @@ trait ManagesCacheRuntimeTrait
         if (! $this->cacheInitialized) {
             $this->cache = new InMemoryCache(300);
             $this->cacheInitialized = true;
-        }
-    }
-
-    /**
-     * Delete all InMemoryCache entries whose keys start with the given prefix.
-     *
-     * @param string $prefix The key prefix to match.
-     * @return void
-     */
-    private function invalidateByPrefix(string $prefix): void
-    {
-        if ($this->cache instanceof InMemoryCache) {
-            $this->cache->deleteByPrefix($prefix);
         }
     }
 }

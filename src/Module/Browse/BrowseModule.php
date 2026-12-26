@@ -123,7 +123,7 @@ class BrowseModule extends ServiceModule
         $paramsSuffix = sprintf('%d:%d:%d', $direction->value, $includeSubtypes ? 1 : 0, $nodeClassMask);
 
         $results = $this->kernel->cachedFetch(
-            $this->kernel->buildCacheKey('browse', $nodeId, $paramsSuffix),
+            $useCache ? $this->kernel->buildCacheKey('browse', $nodeId, $paramsSuffix) : '',
             fn () => $this->kernel->executeWithRetry(function () use ($nodeId, $direction, $referenceTypeId, $includeSubtypes, $nodeClassMask) {
                 $decoder = $this->getBinaryDecoder($nodeId, $direction, $referenceTypeId, $includeSubtypes, $nodeClassMask);
 
@@ -219,7 +219,7 @@ class BrowseModule extends ServiceModule
         $paramsSuffix = sprintf('%d:%d:%d', $direction->value, $includeSubtypes ? 1 : 0, $nodeClassMask);
 
         return $this->kernel->cachedFetch(
-            $this->kernel->buildCacheKey('browseAll', $nodeId, $paramsSuffix),
+            $useCache ? $this->kernel->buildCacheKey('browseAll', $nodeId, $paramsSuffix) : '',
             function () use ($nodeId, $direction, $referenceTypeId, $includeSubtypes, $nodeClasses) {
                 $result = $this->browseWithContinuation($nodeId, $direction, $referenceTypeId, $includeSubtypes, $nodeClasses);
                 $allRefs = $result->references;

@@ -523,17 +523,40 @@ describe('ManagesCacheTrait / Client integration', function () {
         expect($client->getCache())->toBe($memCache);
     });
 
-    it('invalidateCache for a specific node', function () {
+    it('invalidates all browse variants for exactly one node', function (bool $file) {
         $mock = new CacheMockTransport();
-        $mock->addResponse(cacheBrowseResponseMsg());
         $client = setupCacheConnectedClient($mock);
+        $directory = sys_get_temp_dir() . '/opcua-invalidate-' . uniqid();
+        $cache = $file ? new FileCache($directory) : new InMemoryCache();
+        setCacheClientProperty($client, 'cache', $cache);
+        setCacheClientProperty($client, 'cacheInitialized', true);
 
-        $client->browse(NodeId::numeric(0, 85), useCache: true);
-        $client->invalidateCache(NodeId::numeric(0, 85));
+        try {
+            for ($i = 0; $i < 5; $i++) {
+                $mock->addResponse(cacheBrowseResponseMsg());
+            }
 
-        $cache = $client->getCache();
-        expect($cache)->toBeInstanceOf(InMemoryCache::class);
-    });
+            $node = NodeId::numeric(0, 85);
+            $other = NodeId::numeric(0, 850);
+            $client->browse($node);
+            $client->browse($node, includeSubtypes: false);
+            $client->browse($other);
+            $client->browse($node);
+            expect($mock->sent)->toHaveCount(3);
+
+            $client->invalidateCache($node);
+            $client->browse($other);
+            expect($mock->sent)->toHaveCount(3);
+            $client->browse($node);
+            $client->browse($node, includeSubtypes: false);
+            expect($mock->sent)->toHaveCount(5);
+        } finally {
+            $cache->clear();
+            if ($file) {
+                rmdir($directory);
+            }
+        }
+    })->with([false, true]);
 
     it('flushCache clears everything', function () {
         $mock = new CacheMockTransport();
@@ -618,21 +641,40 @@ describe('ManagesCacheTrait / Client integration', function () {
         expect(true)->toBeTrue();
     });
 
-    it('invalidateCache with non-InMemory cache deletes specific keys', function () {
-        $cacheDir = sys_get_temp_dir() . '/opcua-test-invalidate-' . uniqid();
-        $fileCache = new FileCache($cacheDir, 300);
-        $mock = new CacheMockTransport();
-        $mock->addResponse(cacheBrowseResponseMsg());
-        $client = setupCacheConnectedClient($mock);
-        setCacheClientProperty($client, 'cache', $fileCache);
-        setCacheClientProperty($client, 'cacheInitialized', true);
+    it('invalidates metadata and path lookups across clients sharing a PSR-16 cache', function () {
+        $storage = new InMemoryCache();
+        $cache = $this->createMock(Psr\SimpleCache\CacheInterface::class);
+        foreach (['get', 'set', 'delete'] as $method) {
+            $cache->method($method)->willReturnCallback([$storage, $method]);
+        }
 
-        $client->browse(NodeId::numeric(0, 85), useCache: true);
-        $client->invalidateCache(NodeId::numeric(0, 85));
+        $first = setupCacheConnectedClient(new CacheMockTransport());
+        $second = setupCacheConnectedClient(new CacheMockTransport());
+        foreach ([$first, $second] as $client) {
+            setCacheClientProperty($client, 'cache', $cache);
+            setCacheClientProperty($client, 'cacheInitialized', true);
+        }
 
-        @array_map('unlink', glob($cacheDir . DIRECTORY_SEPARATOR . '*.cache') ?: []);
-        @rmdir($cacheDir);
-        expect(true)->toBeTrue();
+        $node = NodeId::numeric(0, 85);
+        $storage->set($first->buildCacheKey('resolve', $node, md5('Server')), 'path');
+        $storage->set($first->buildCacheKey('readMeta:3', $node), 'name');
+        expect($storage->get($second->buildCacheKey('readMeta:3', $node)))->toBe('name');
+        $second->invalidateCache($node);
+        expect($storage->get($first->buildCacheKey('resolve', $node, md5('Server'))))->toBeNull();
+        expect($storage->get($first->buildCacheKey('readMeta:3', $node)))->toBeNull();
+    });
+
+    it('ignores wildcard prefixes when deleting files', function () {
+        $directory = sys_get_temp_dir() . '/opcua-prefix-' . uniqid();
+        $cache = new FileCache($directory);
+        try {
+            $cache->set('keep', 1);
+            $cache->deleteByPrefix('*');
+            expect($cache->get('keep'))->toBe(1);
+        } finally {
+            $cache->clear();
+            rmdir($directory);
+        }
     });
 
     it('FileCache set creates directory if not exists', function () {
@@ -712,7 +754,7 @@ describe('Cache serialization with restricted allowed_classes', function () {
 
         // Read the raw wrapped value from the cache
         $cache = $client->getCache();
-        $key = 'opcua:' . md5('opc.tcp://mock:4840') . ':browse:i=85:0:1:0';
+        $key = $client->buildCacheKey('browse', NodeId::numeric(0, 85), '0:1:0');
         $raw = $cache->get($key);
         expect($raw)->toBeString();
 
@@ -744,9 +786,7 @@ describe('Cache serialization with restricted allowed_classes', function () {
         expect($nodeId->getIdentifier())->toBe(2253);
 
         // Read the raw wrapped value from the cache
-        $endpointHash = md5('opc.tcp://mock:4840');
-        $pathHash = md5('Objects/Server');
-        $key = "opcua:{$endpointHash}:resolve:i=84:{$pathHash}";
+        $key = $client->buildCacheKey('resolve', NodeId::numeric(0, 84), md5('Objects/Server'));
         $cache = $client->getCache();
         $raw = $cache->get($key);
         expect($raw)->toBeString();
@@ -773,7 +813,7 @@ describe('Cache serialization with restricted allowed_classes', function () {
         // rather than unserialize() it, and the cache layer treats that
         // refusal as a miss.
         $cache = $client->getCache();
-        $key = 'opcua:' . md5('opc.tcp://mock:4840') . ':browse:i=85:0:1:0';
+        $key = $client->buildCacheKey('browse', NodeId::numeric(0, 85), '0:1:0');
         $cache->set($key, "\x00opcua\x00" . base64_encode(serialize(['pretending to be cached'])));
 
         $refs = $client->browse(NodeId::numeric(0, 85), useCache: true);
@@ -790,7 +830,7 @@ describe('Cache serialization with restricted allowed_classes', function () {
         // directly. With the v4.3.0 codec the only valid in-cache format is
         // a "opcua.wire.v1:" string, so this gets treated as a miss.
         $cache = $client->getCache();
-        $key = 'opcua:' . md5('opc.tcp://mock:4840') . ':browse:i=85:0:1:0';
+        $key = $client->buildCacheKey('browse', NodeId::numeric(0, 85), '0:1:0');
         $cache->set($key, [new PhpOpcua\Client\Types\ReferenceDescription(
             NodeId::numeric(0, 35),
             true,
