@@ -20,6 +20,7 @@ use PhpOpcua\Client\Exception\ModuleConflictException;
 use PhpOpcua\Client\Exception\ProtocolException;
 use PhpOpcua\Client\Exception\ServiceException;
 use PhpOpcua\Client\Kernel\ClientKernelInterface;
+use PhpOpcua\Client\Kernel\OperationRetryKernelInterface;
 use PhpOpcua\Client\Module\Browse\BrowseResultSet;
 use PhpOpcua\Client\Module\ModuleRegistry;
 use PhpOpcua\Client\Module\NodeManagement\AddNodesResult;
@@ -69,7 +70,7 @@ use Psr\SimpleCache\CacheInterface;
  * @see ClientKernelInterface
  * @see ClientBuilder
  */
-class Client implements OpcUaClientInterface, ClientKernelInterface, Module\ModuleHostInterface
+class Client implements OpcUaClientInterface, OperationRetryKernelInterface, Module\ModuleHostInterface
 {
     use ManagesEventDispatchTrait;
     use ManagesCacheRuntimeTrait;
@@ -170,6 +171,9 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
 
     private ?int $autoRetry;
 
+    /** @var array{read?: ?int, write?: ?int, call?: ?int} */
+    private array $operationRetries = [];
+
     private ?int $batchSize;
 
     private ?int $serverMaxNodesPerRead = null;
@@ -235,6 +239,7 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
      * @param bool $renewSecurityToken Renew the secure channel security token at 75% of its lifetime.
      * @param bool $reactivateSession Reactivate the current session on the new secure channel when reconnecting.
      * @param ?SessionState $resumeSession Session to reactivate instead of creating a new one.
+     * @param array{read?: ?int, write?: ?int, call?: ?int} $operationRetries
      *
      * @throws Exception\ConfigurationException If the endpoint URL is invalid.
      * @throws ConnectionException If the TCP connection or handshake fails.
@@ -276,6 +281,7 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
         bool $renewSecurityToken = true,
         bool $reactivateSession = true,
         ?SessionState $resumeSession = null,
+        array $operationRetries = [],
     ) {
         $this->securityPolicy = $securityPolicy;
         $this->securityMode = $securityMode;
@@ -297,6 +303,7 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
         $this->cacheCodec = $cacheCodec;
         $this->timeout = $timeout;
         $this->autoRetry = $autoRetry;
+        $this->operationRetries = $operationRetries;
         $this->batchSize = $batchSize;
         $this->defaultBrowseMaxDepth = $defaultBrowseMaxDepth;
         $this->autoDetectWriteType = $autoDetectWriteType;

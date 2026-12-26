@@ -364,6 +364,7 @@ class ClientBuilder implements ClientBuilderInterface
             renewSecurityToken: $this->renewSecurityToken,
             reactivateSession: $this->reactivateSession,
             resumeSession: $this->resumeSessionState,
+            operationRetries: $this->operationRetries,
         );
     }
 }
