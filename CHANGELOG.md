@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Reject malformed numeric NodeIds and out-of-range namespace indexes and identifiers.
 - Preserve fractional TCP read timeouts for outgoing and reverse connections.
 
 ## [v4.6.0] - 2026-09-17 Self-Healing
