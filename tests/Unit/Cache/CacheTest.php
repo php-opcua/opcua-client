@@ -978,3 +978,27 @@ describe('MockClient cache', function () {
         expect($mock->getExtensionObjectRepository())->toBeInstanceOf(PhpOpcua\Client\Repository\ExtensionObjectRepository::class);
     });
 });
+
+it('deletes entries with an explicit non-positive TTL even when the default is unlimited', function (bool $file) {
+    $directory = sys_get_temp_dir() . '/opcua-ttl-' . uniqid();
+    $cache = $file ? new FileCache($directory, 0) : new InMemoryCache(0);
+
+    try {
+        $cache->set('persistent', 'keep');
+        foreach ([0, -1, new DateInterval('PT0S')] as $ttl) {
+            $cache->set('key', 'old');
+            expect($cache->set('key', 'new', $ttl))->toBeTrue();
+            expect($cache->has('key'))->toBeFalse();
+        }
+
+        $cache->setMultiple(['a' => 1, 'b' => 2], 0);
+        expect($cache->get('a'))->toBeNull();
+        expect($cache->get('b'))->toBeNull();
+        expect($cache->get('persistent'))->toBe('keep');
+    } finally {
+        $cache->clear();
+        if ($file) {
+            rmdir($directory);
+        }
+    }
+})->with([false, true]);
