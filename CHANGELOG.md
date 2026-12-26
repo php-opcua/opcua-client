@@ -9,6 +9,7 @@
 ### Fixed
 
 - Preserve fractional TCP read timeouts for outgoing and reverse connections.
+- Preserve microseconds when converting DateTime values to and from OPC UA ticks.
 
 ## [v4.6.0] - 2026-09-17 Self-Healing
 

@@ -57,7 +57,8 @@ enabled return history.
 <!-- @param name="$startTime" type="?DateTimeImmutable" default="null" -->
 Inclusive lower bound, or `null` for open-ended. OPC UA history works
 with **server-side timestamps**; if the storage was wall-clock at
-sample time, that is the clock you're querying.
+sample time, that is the clock you're querying. The binary codec preserves the
+microseconds in PHP timestamps. PHP cannot represent fractions smaller than one microsecond.
 <!-- @endparam -->
 <!-- @param name="$endTime" type="?DateTimeImmutable" default="null" -->
 Inclusive upper bound, or `null` for open-ended. Reverse the order
