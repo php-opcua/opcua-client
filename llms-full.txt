@@ -172,6 +172,34 @@ $builder = ClientBuilder::create();
 $builder->setAutoRetry(3); // retry up to 3 times on connection failure
 ```
 
+### Reconnection & Data Recovery
+
+What survives an outage is bounded by three server-revised clocks: the session timeout ($client->getSessionTimeout()), the subscription lifetime (SubscriptionResult::$revisedPublishingInterval × $revisedLifetimeCount) and the monitored item queue (MonitoredItemResult::$revisedQueueSize × $revisedSamplingInterval).
+
+```php
+// 1. Short outage, inside the session timeout: reconnect() reactivates the same session,
+//    subscriptions and sequence numbers are untouched (transferSubscriptions() would answer BadNothingToDo).
+$client->reconnect();
+$publish = $client->publish();
+foreach ($publish->availableSequenceNumbers as $sequenceNumber) {
+    $message = $client->republish($subscriptionId, $sequenceNumber); // notifications you never acknowledged
+}
+
+// 2. Session gone, subscription still inside its lifetime: new session, take it back.
+//    Needs the stored subscription ids and a user allowed to transfer (anonymous: BadUserAccessDenied on UA-.NETStandard).
+$results = $client->transferSubscriptions([$subscriptionId]);
+// $results[0]->statusCode, $results[0]->availableSequenceNumbers -> republish() each
+
+// 3. Nothing survived (lifetime expired, transfer refused, server restarted): recreate and backfill.
+$subscription = $client->createSubscription(publishingInterval: 1000.0);
+$values = $client->historyReadRaw($nodeId, $lastStoredTimestamp, new DateTimeImmutable());
+
+// Across a process restart: $state = $client->suspend(); ... ClientBuilder::create()->resumeSession($state)
+// Even when everything survives, the queue is finite: $notification->dataValue->isOverflow() marks discarded values.
+```
+
+Full page: docs/connection/reconnection-and-recovery.md
+
 ### Security Configuration
 
 ```php

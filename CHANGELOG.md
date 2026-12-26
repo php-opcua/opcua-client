@@ -299,6 +299,28 @@
   `HistoricalWithBadSamples` node. Unit: `getName()` names every standard
   code and appends InfoBits.
 
+### Documentation
+
+- **New page: [Connection · Reconnection and recovery](docs/connection/reconnection-and-recovery.md).**
+  What survives a broken connection is bounded by three server-revised clocks —
+  the session timeout (`getSessionTimeout()`), the subscription lifetime
+  (`revisedPublishingInterval × revisedLifetimeCount`) and the monitored item
+  queue (`revisedQueueSize × revisedSamplingInterval`) — and each one that runs
+  out changes the recovery: reactivating the session (short outage), taking the
+  subscriptions over with `transferSubscriptions()` plus `republish()` of the
+  `availableSequenceNumbers` (session gone, subscription alive), or recreating
+  the subscription and backfilling with `historyReadRaw()` (nothing survived). It opens with what the client does on its
+  own — token renewal, reactivation on `reconnect()`, expired-session
+  recreation, auto-retry (off by default, no backoff) — and what stays with the
+  application: acknowledgements, transfer, republish, recreating subscriptions
+  and history backfill. Also covers `suspend()` / `resumeSession()`
+  across a process restart and `DataValue::isOverflow()` for values the server
+  discarded from a monitored item queue. Linked from
+  `docs/connection/timeouts-and-retry.md`,
+  `docs/connection/opening-and-closing.md` and
+  `docs/recipes/disconnection-recovery.md`; `llms.txt` and `llms-full.txt`
+  summarise the three scenarios.
+
 ## [v4.5.1] - 2026-09-11
 
 ### Added

@@ -25,7 +25,7 @@ A PHP library for connecting to OPC UA servers (industrial automation protocol).
 - Node Management: addNodes(), deleteNodes(), addReferences(), deleteReferences() — dynamic address space modification. addNodes() supports all 8 node classes with automatic attribute encoding, returns AddNodesResult[] (statusCode + addedNodeId). Other methods return int[] status codes.
 - Method Call: invoke OPC UA methods with typed arguments, returns CallResult DTO
 - Subscriptions: data change and event monitoring, returns SubscriptionResult/PublishResult DTOs
-- Transfer & Recovery: transferSubscriptions() and republish() for session migration and notification re-delivery
+- Transfer & Recovery: reconnect() reactivates the same session on a new channel (subscriptions keep running); transferSubscriptions() takes orphaned subscriptions over to a new session; republish() re-delivers unacknowledged notifications; DataValue::isOverflow() reports values the server discarded
 - History Read: raw, processed (aggregated), and at-time historical queries
 - Endpoint Discovery: discover available server endpoints and security policies
 - Security: 10 policies — 6 RSA (None, Basic128Rsa15, Basic256, Basic256Sha256, Aes128Sha256RsaOaep, Aes256Sha256RsaPss) + 4 ECC (EccNistP256, EccNistP384, EccBrainpoolP256r1, EccBrainpoolP384r1)

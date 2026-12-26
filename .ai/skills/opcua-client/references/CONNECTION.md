@@ -147,6 +147,43 @@ Every service call (`read`, `write`, `browse`, …) is wrapped in `kernel->execu
 
 `Client::reconnect()` is available for explicit recovery.
 
+## Reconnection & data recovery
+
+What survives an outage is bounded by three **server-revised** clocks — read the revised values back, never assume what you requested:
+
+| Clock | Value | While it runs |
+| --- | --- | --- |
+| Session timeout | `$client->getSessionTimeout()` | the session can be reactivated, with its subscriptions |
+| Subscription lifetime | `SubscriptionResult::$revisedPublishingInterval × $revisedLifetimeCount` | the subscription stays on the server and can be transferred |
+| Monitored item queue | `MonitoredItemResult::$revisedQueueSize × $revisedSamplingInterval` | that many values per item are kept for you |
+
+```php
+// 1. Short outage (inside the session timeout): reconnect() reactivates the SAME session
+//    (setReactivateSession(true) is the default) — subscriptions, monitored items and
+//    sequence numbers are untouched. transferSubscriptions() here answers BadNothingToDo.
+$client->reconnect();
+$publish = $client->publish();
+foreach ($publish->availableSequenceNumbers as $sequenceNumber) {
+    $message = $client->republish($subscriptionId, $sequenceNumber);   // what you never acknowledged
+}
+
+// 2. Session gone, subscription still inside its lifetime: new session, take it back.
+$results = $client->transferSubscriptions([$subscriptionId]);
+// ($results[0]->statusCode & 0x80000000) === 0  -> republish() each availableSequenceNumbers entry
+
+// 3. Nothing survived (lifetime expired, transfer refused, server restarted): recreate + backfill.
+$subscription = $client->createSubscription(publishingInterval: 1000.0);
+$values = $client->historyReadRaw($nodeId, $lastStoredTimestamp, new DateTimeImmutable());
+
+// Across a process restart: $state = $client->suspend(); then ClientBuilder::create()->resumeSession($state)
+```
+
+- **Store the subscription ids** (and the sequence numbers you acknowledged) somewhere that survives a restart, or scenario 2 is unavailable.
+- **Transfer needs rights**: against UA-.NETStandard an anonymous session is refused with `BadUserAccessDenied`; authenticated works.
+- **`republish()` fails with `BadMessageNotAvailable`** once the server dropped the message from its retransmission queue — treat that interval as scenario 3.
+- **Queues are finite even when everything survives**: `$notification->dataValue->isOverflow()` marks the first value after the server discarded older ones. Backfill that node from history.
+- Full page: `docs/connection/reconnection-and-recovery.md`.
+
 ## Timeouts
 
 ```php
