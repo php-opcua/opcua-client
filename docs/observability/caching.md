@@ -19,15 +19,15 @@ means **`InMemoryCache` with a 300-second TTL**. Plug in any PSR-16
 
 ## What's cached
 
-| Operation                          | Cached?  | Key shape                                            |
+| Operation                          | Cached?  | Cache scope                                            |
 | ---------------------------------- | -------- | ---------------------------------------------------- |
-| `browse()` / `browseAll()`         | Yes      | `opcua:{endpoint_hash}:browse:{nodeId}:{direction}:{includeSubtypes}:{nodeClassMask}` |
+| `browse()` / `browseAll()`         | Yes      | `endpoint, operation, node, direction, subtypes and class mask` |
 | `browseRecursive()`                | Indirect | Each internal `browseAll()` call hits its own cache  |
 | `browseNext()`                     | No       | Continuation points are session-specific             |
-| `resolveNodeId()` / `translateBrowsePaths()` | Yes | `opcua:{endpoint_hash}:resolve:{startingNodeId}:{path_hash}` |
+| `resolveNodeId()` / `translateBrowsePaths()` | Yes | `endpoint, starting node and path` |
 | `getEndpoints()`                   | Yes      | `opcua:{endpoint_hash}:endpoints:{url_hash}`         |
 | `discoverDataTypes()`              | Yes      | `opcua:{endpoint_hash}:dataTypes:{namespaceIndex\|all}` |
-| `read()` for non-Value attributes  | Opt-in   | `opcua:{endpoint_hash}:metadata:{nodeId}:{attributeId}` |
+| `read()` for non-Value attributes  | Opt-in   | `endpoint, node and attribute` |
 | `read()` for Value (attribute 13)  | **Never**| —                                                     |
 | `write()` / `call()` / `historyRead*` | Never  | —                                                     |
 
@@ -159,9 +159,13 @@ $client->invalidateCache(NodeId::numeric(2, 1001));
 ```
 <!-- @endcode-block -->
 
-Drops every cache entry whose key includes that NodeId — browse,
-resolve, metadata. Useful after a write you know changed the
-structure.
+Invalidates all parameter combinations for the node on this endpoint.
+For path resolution, invalidate the starting node. The built-in caches
+delete matching entries. Other PSR-16 stores use one shared namespace
+per node, with one extra lookup per cached operation. Invalidation removes
+the namespace. Old values remain in storage until they expire, so configure
+a finite default TTL. Node keys from earlier versions will be cold after
+upgrading. Clear old files separately if disk space is limited.
 
 **Everything:**
 
