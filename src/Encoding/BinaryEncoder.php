@@ -166,10 +166,8 @@ class BinaryEncoder
             return;
         }
 
-        $unixTimestamp = (float) $value->format('U.u');
-        $epochOffset = 11644473600;
-        $opcuaTimestamp = (int) (($unixTimestamp + $epochOffset) * 10_000_000);
-        $this->writeInt64($opcuaTimestamp);
+        $seconds = $value->getTimestamp() + 11644473600;
+        $this->writeInt64($seconds * 10_000_000 + (int) $value->format('u') * 10);
     }
 
     /**

@@ -146,6 +146,20 @@ describe('BinaryEncoder/Decoder round-trip', function () {
         expect($decoder->readByteString())->toBeNull();
     });
 
+    it('preserves adjacent microseconds and fractional dates before 1970', function () {
+        $encoder = new BinaryEncoder();
+        $dates = ['2026-01-01 10:00:00.000000', '2026-01-01 10:00:00.000001', '1969-12-31 23:59:59.500000'];
+        foreach ($dates as $date) {
+            $encoder->writeDateTime(new DateTimeImmutable($date . ' UTC'));
+        }
+
+        expect($encoder->getBuffer())->toBe(pack('P*', 134117352000000000, 134117352000000010, 116444735995000000));
+        $decoder = new BinaryDecoder($encoder->getBuffer());
+        foreach ($dates as $date) {
+            expect($decoder->readDateTime()?->format('Y-m-d H:i:s.u'))->toBe($date);
+        }
+    });
+
     it('encodes and decodes DateTime', function () {
         $encoder = new BinaryEncoder();
         $date = new DateTimeImmutable('2024-01-15T10:30:00Z');
