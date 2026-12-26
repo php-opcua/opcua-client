@@ -9,6 +9,7 @@
 ### Fixed
 
 - Preserve fractional TCP read timeouts for outgoing and reverse connections.
+- Invalidate all cached operation variants for the specified node and endpoint. Existing node cache entries will be repopulated after upgrading.
 
 ## [v4.6.0] - 2026-09-17 Self-Healing
 

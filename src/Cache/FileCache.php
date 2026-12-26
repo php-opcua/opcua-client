@@ -110,6 +110,22 @@ class FileCache implements CacheInterface
     }
 
     /**
+     * Remove the files belonging to one endpoint and node.
+     *
+     * @internal
+     */
+    public function deleteByPrefix(string $prefix): void
+    {
+        if (preg_match('/^opcua\.[a-f0-9]{32}\.\z/', $prefix) !== 1) {
+            return;
+        }
+
+        foreach (glob($this->directory . DIRECTORY_SEPARATOR . $prefix . '*.cache') ?: [] as $file) {
+            @unlink($file);
+        }
+    }
+
+    /**
      * @param string $path
      * @return ?array{v: mixed, e: ?int}
      */
@@ -149,6 +165,8 @@ class FileCache implements CacheInterface
      */
     private function path(string $key): string
     {
-        return $this->directory . DIRECTORY_SEPARATOR . sha1($key) . '.cache';
+        $name = preg_match('/^opcua\.[a-f0-9]{32}\.[a-f0-9]{25}\z/', $key) === 1 ? $key : sha1($key);
+
+        return $this->directory . DIRECTORY_SEPARATOR . $name . '.cache';
     }
 }
