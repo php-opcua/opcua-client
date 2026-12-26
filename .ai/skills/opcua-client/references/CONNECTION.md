@@ -162,9 +162,19 @@ What survives an outage is bounded by three **server-revised** clocks — read t
 //    (setReactivateSession(true) is the default) — subscriptions, monitored items and
 //    sequence numbers are untouched. transferSubscriptions() here answers BadNothingToDo.
 $client->reconnect();
-$publish = $client->publish();
-foreach ($publish->availableSequenceNumbers as $sequenceNumber) {
-    $message = $client->republish($subscriptionId, $sequenceNumber);   // what you never acknowledged
+try {
+    $publish = $client->publish();
+    // Answers for ONE subscription: use its id, and keep publishing to cover the others.
+    foreach ($publish->availableSequenceNumbers as $sequenceNumber) {
+        if ($sequenceNumber !== $publish->sequenceNumber) {   // that one is already in $publish->notifications
+            $message = $client->republish($publish->subscriptionId, $sequenceNumber);   // never acknowledged
+        }
+    }
+} catch (ServiceException $e) {
+    if ($e->getStatusCode() !== 0x80790000) {   // BadNoSubscription
+        throw $e;
+    }
+    // reconnect() silently fell back to a NEW session (no SessionReactivated event): go to 2.
 }
 
 // 2. Session gone, subscription still inside its lifetime: new session, take it back.
@@ -173,6 +183,7 @@ $results = $client->transferSubscriptions([$subscriptionId]);
 
 // 3. Nothing survived (lifetime expired, transfer refused, server restarted): recreate + backfill.
 $subscription = $client->createSubscription(publishingInterval: 1000.0);
+$client->createMonitoredItems($subscription->subscriptionId, $items);   // without items only keep-alives arrive
 $values = $client->historyReadRaw($nodeId, $lastStoredTimestamp, new DateTimeImmutable());
 
 // Across a process restart: $state = $client->suspend(); then ClientBuilder::create()->resumeSession($state)
@@ -181,7 +192,10 @@ $values = $client->historyReadRaw($nodeId, $lastStoredTimestamp, new DateTimeImm
 - **Store the subscription ids** (and the sequence numbers you acknowledged) somewhere that survives a restart, or scenario 2 is unavailable.
 - **Transfer needs rights**: against UA-.NETStandard an anonymous session is refused with `BadUserAccessDenied`; authenticated works.
 - **`republish()` fails with `BadMessageNotAvailable`** once the server dropped the message from its retransmission queue — treat that interval as scenario 3.
-- **Queues are finite even when everything survives**: `$notification->dataValue->isOverflow()` marks the first value after the server discarded older ones. Backfill that node from history.
+- **Queues are finite even when everything survives**: `$notification->dataValue->isOverflow()` marks the first value after the server discarded older ones. Backfill that node from history. The bit is only set when `queueSize > 1`: with the default of 1, `false` proves nothing, so always backfill the outage interval.
+- **Detect a refused reactivation**: `reconnect()` returns normally even when it had to create a new session. `SessionReactivated` is dispatched only when the old one came back; otherwise `publish()` fails with `BadNoSubscription` (unless the new session already has subscriptions).
+- **Keep the socket timeout above the keep-alive interval**: an idle `publish()` waits up to `$revisedPublishingInterval × $revisedMaxKeepAliveCount` — about 10 s at 1000 ms with the default count of 10 — while `setTimeout()` defaults to 5 s, so it throws a false `Read timeout`. Call `$builder->setTimeout(15.0)`, or lower `maxKeepAliveCount`.
+- **The saved session state is a secret**: it holds the authentication token and server nonce. Store it with restrictive permissions.
 - Full page: `docs/connection/reconnection-and-recovery.md`.
 
 ## Timeouts

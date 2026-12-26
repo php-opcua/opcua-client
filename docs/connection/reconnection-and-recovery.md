@@ -84,20 +84,46 @@ there is nothing to transfer and nothing to rebuild.
 try {
     $publish = $client->publish($acknowledgements);
 } catch (ConnectionException) {
-    $client->reconnect();   // same session, same subscriptions
+    $client->reconnect();   // same session, unless the server refused it
 
-    // The first publish after the reconnect lists what the server still holds.
-    $publish = $client->publish();
+    try {
+        // The first publish after the reconnect lists what the server still
+        // holds for the subscription it answers for.
+        $publish = $client->publish();
+    } catch (ServiceException $e) {
+        if ($e->getStatusCode() !== 0x80790000) {   // BadNoSubscription
+            throw $e;
+        }
+
+        // This is a new session: take the subscriptions back, see scenario 2.
+        return;
+    }
+
     foreach ($publish->availableSequenceNumbers as $sequenceNumber) {
-        $message = $client->republish($subscriptionId, $sequenceNumber);
+        if ($sequenceNumber === $publish->sequenceNumber) {
+            continue;   // already in $publish->notifications
+        }
+
+        $message = $client->republish($publish->subscriptionId, $sequenceNumber);
         handleNotifications($message['notifications']);
     }
+
+    handleNotifications($publish->notifications);
 }
 ```
 <!-- @endcode-block -->
 
 The reconnect dispatches `ClientReconnecting`, and `SessionReactivated`
-when the session came back. Calling `transferSubscriptions()` here is
+when the session came back. When the server refuses the activation,
+`reconnect()` still returns normally, on a new session: the missing
+`SessionReactivated` event, or `BadNoSubscription` on the next
+`publish()`, is how you find out.
+
+With several subscriptions in the session, each `publish()` answers for
+one of them. Use `$publish->subscriptionId`, not a fixed id, and repeat
+the pass until every subscription has answered.
+
+Calling `transferSubscriptions()` here is
 pointless: the subscription is already yours and the server answers
 `BadNothingToDo`.
 
@@ -165,6 +191,15 @@ $values = $client->historyReadRaw($nodeId, $lastStoredTimestamp, new DateTimeImm
 ```
 <!-- @endcode-block -->
 
+<!-- @callout variant="warning" -->
+Keep the socket timeout above the keep-alive interval. When no value
+changes, `publish()` waits up to `$revisedPublishingInterval ×
+$revisedMaxKeepAliveCount`: about 10 seconds here, with the default count
+of 10. The default `setTimeout()` is 5 seconds, so a healthy connection
+would fail with `Read timeout`. Raise it on the builder, for example
+`setTimeout(15.0)`, or lower `maxKeepAliveCount`.
+<!-- @endcallout -->
+
 <!-- @steps -->
 - **Measure the gap.** Its start is the source timestamp of the last
   value you stored, not the moment the connection broke.
@@ -221,6 +256,11 @@ foreach ($publish->notifications as $notification) {
 
 Without that check a recovery looks perfect and is not: the values are
 gone, and nothing else reports it.
+
+The bit is only set when `queueSize` is greater than 1. With the default
+of 1 the server overwrites the single slot and reports nothing, so
+`isOverflow() === false` does not prove that no value was lost: always
+backfill the outage interval from history.
 
 <!-- @do-dont -->
 <!-- @do -->

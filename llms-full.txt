@@ -180,9 +180,19 @@ What survives an outage is bounded by three server-revised clocks: the session t
 // 1. Short outage, inside the session timeout: reconnect() reactivates the same session,
 //    subscriptions and sequence numbers are untouched (transferSubscriptions() would answer BadNothingToDo).
 $client->reconnect();
-$publish = $client->publish();
-foreach ($publish->availableSequenceNumbers as $sequenceNumber) {
-    $message = $client->republish($subscriptionId, $sequenceNumber); // notifications you never acknowledged
+try {
+    $publish = $client->publish();
+    // Answers for ONE subscription: use its id, and keep publishing to cover the others.
+    foreach ($publish->availableSequenceNumbers as $sequenceNumber) {
+        if ($sequenceNumber !== $publish->sequenceNumber) {   // that one is already in $publish->notifications
+            $message = $client->republish($publish->subscriptionId, $sequenceNumber);   // never acknowledged
+        }
+    }
+} catch (ServiceException $e) {
+    if ($e->getStatusCode() !== 0x80790000) {   // BadNoSubscription
+        throw $e;
+    }
+    // reconnect() silently fell back to a NEW session (no SessionReactivated event): go to 2.
 }
 
 // 2. Session gone, subscription still inside its lifetime: new session, take it back.
@@ -192,10 +202,16 @@ $results = $client->transferSubscriptions([$subscriptionId]);
 
 // 3. Nothing survived (lifetime expired, transfer refused, server restarted): recreate and backfill.
 $subscription = $client->createSubscription(publishingInterval: 1000.0);
+$client->createMonitoredItems($subscription->subscriptionId, $items);   // without items only keep-alives arrive
 $values = $client->historyReadRaw($nodeId, $lastStoredTimestamp, new DateTimeImmutable());
 
 // Across a process restart: $state = $client->suspend(); ... ClientBuilder::create()->resumeSession($state)
-// Even when everything survives, the queue is finite: $notification->dataValue->isOverflow() marks discarded values.
+// The state holds the authentication token and server nonce: store it with restrictive permissions.
+// Even when everything survives, the queue is finite: $notification->dataValue->isOverflow() marks discarded values,
+// but only when queueSize > 1. With the default of 1, false proves nothing: always backfill the outage interval.
+// An idle publish() waits up to $revisedPublishingInterval × $revisedMaxKeepAliveCount (about 10 s at 1000 ms with the
+// default count of 10). setTimeout() defaults to 5 s: raise it on the builder (e.g. 15.0) or lower maxKeepAliveCount,
+// or an idle connection fails with a false "Read timeout".
 ```
 
 Full page: docs/connection/reconnection-and-recovery.md
