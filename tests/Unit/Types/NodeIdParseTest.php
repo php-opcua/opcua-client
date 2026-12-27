@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use PhpOpcua\Client\Encoding\BinaryDecoder;
+use PhpOpcua\Client\Encoding\BinaryEncoder;
 use PhpOpcua\Client\Exception\InvalidNodeIdException;
 use PhpOpcua\Client\Types\NodeId;
 
@@ -10,6 +12,33 @@ describe('NodeId::parse', function () {
     it('rejects invalid numeric fields instead of selecting another node', function (string $input) {
         expect(fn () => NodeId::parse($input))->toThrow(InvalidNodeIdException::class);
     })->with(['ns=abc;i=23', 'ns=;i=23', 'ns=-1;s=text', 'ns=65536;i=1', 'i=', 'i=-1', 'i=47B', 'i=1e2', 'i=4294967296']);
+
+    it('rejects numeric fields larger than a PHP integer', function (string $input) {
+        expect(fn () => NodeId::parse($input))->toThrow(InvalidNodeIdException::class);
+    })->with(['i=99999999999999999999', 'ns=99999999999999999999;i=1']);
+
+    it('rejects numeric fields with whitespace, signs or non-decimal notation', function (string $input) {
+        expect(fn () => NodeId::parse($input))->toThrow(InvalidNodeIdException::class);
+    })->with(['i=47 ', 'i= 47', "i=47\n", 'i=+47', 'i=0x2F', 'i=47.0', 'ns= 2;i=47', "ns=2\n;i=47", 'ns=+2;i=47']);
+
+    it('rejects a malformed numeric NodeId in a wire payload', function (string $input) {
+        expect(fn () => NodeId::fromWireArray(['v' => $input]))->toThrow(InvalidNodeIdException::class);
+    })->with(['ns=2;i=47B', 'ns=65537;i=47', 'ns=2;i=4294967297']);
+
+    it('keeps boundary values unchanged through the binary codec', function (string $input) {
+        $encoder = new BinaryEncoder();
+        $encoder->writeNodeId(NodeId::parse($input));
+
+        expect((string) (new BinaryDecoder($encoder->getBuffer()))->readNodeId())->toBe($input);
+    })->with([
+        'i=255',
+        'i=256',
+        'ns=255;i=65535',
+        'ns=256;i=65535',
+        'ns=255;i=65536',
+        'ns=65535;i=4294967295',
+        'ns=65535;s=47B',
+    ]);
 
     it('checks numeric ranges for directly constructed nodes', function () {
         expect(fn () => NodeId::numeric(0, -1))->toThrow(InvalidNodeIdException::class);
