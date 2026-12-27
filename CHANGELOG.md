@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Reject malformed numeric NodeIds and out-of-range namespace indexes and identifiers.
 - Preserve fractional TCP read timeouts for outgoing and reverse connections.
 - Invalidate all cached operation variants for the specified node and endpoint. Existing node cache entries will be repopulated after upgrading.
 - Honor explicit zero and negative TTLs in both built-in caches while preserving unlimited storage for a default TTL of zero.
