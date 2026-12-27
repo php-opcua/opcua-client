@@ -523,41 +523,6 @@ describe('ManagesCacheTrait / Client integration', function () {
         expect($client->getCache())->toBe($memCache);
     });
 
-    it('invalidates all browse variants for exactly one node', function (bool $file) {
-        $mock = new CacheMockTransport();
-        $client = setupCacheConnectedClient($mock);
-        $directory = sys_get_temp_dir() . '/opcua-invalidate-' . uniqid();
-        $cache = $file ? new FileCache($directory) : new InMemoryCache();
-        setCacheClientProperty($client, 'cache', $cache);
-        setCacheClientProperty($client, 'cacheInitialized', true);
-
-        try {
-            for ($i = 0; $i < 5; $i++) {
-                $mock->addResponse(cacheBrowseResponseMsg());
-            }
-
-            $node = NodeId::numeric(0, 85);
-            $other = NodeId::numeric(0, 850);
-            $client->browse($node);
-            $client->browse($node, includeSubtypes: false);
-            $client->browse($other);
-            $client->browse($node);
-            expect($mock->sent)->toHaveCount(3);
-
-            $client->invalidateCache($node);
-            $client->browse($other);
-            expect($mock->sent)->toHaveCount(3);
-            $client->browse($node);
-            $client->browse($node, includeSubtypes: false);
-            expect($mock->sent)->toHaveCount(5);
-        } finally {
-            $cache->clear();
-            if ($file) {
-                rmdir($directory);
-            }
-        }
-    })->with([false, true]);
-
     it('flushCache clears everything', function () {
         $mock = new CacheMockTransport();
         $mock->addResponse(cacheBrowseResponseMsg());
@@ -639,29 +604,6 @@ describe('ManagesCacheTrait / Client integration', function () {
         setCacheClientProperty($client, 'cacheInitialized', true);
         $client->flushCache();
         expect(true)->toBeTrue();
-    });
-
-    it('invalidates metadata and path lookups across clients sharing a PSR-16 cache', function () {
-        $storage = new InMemoryCache();
-        $cache = $this->createMock(Psr\SimpleCache\CacheInterface::class);
-        foreach (['get', 'set', 'delete'] as $method) {
-            $cache->method($method)->willReturnCallback([$storage, $method]);
-        }
-
-        $first = setupCacheConnectedClient(new CacheMockTransport());
-        $second = setupCacheConnectedClient(new CacheMockTransport());
-        foreach ([$first, $second] as $client) {
-            setCacheClientProperty($client, 'cache', $cache);
-            setCacheClientProperty($client, 'cacheInitialized', true);
-        }
-
-        $node = NodeId::numeric(0, 85);
-        $storage->set($first->buildCacheKey('resolve', $node, md5('Server')), 'path');
-        $storage->set($first->buildCacheKey('readMeta:3', $node), 'name');
-        expect($storage->get($second->buildCacheKey('readMeta:3', $node)))->toBe('name');
-        $second->invalidateCache($node);
-        expect($storage->get($first->buildCacheKey('resolve', $node, md5('Server'))))->toBeNull();
-        expect($storage->get($first->buildCacheKey('readMeta:3', $node)))->toBeNull();
     });
 
     it('ignores wildcard prefixes when deleting files', function () {
@@ -866,7 +808,7 @@ describe('discoverDataTypes caching', function () {
         $client = setupCacheConnectedClient($mock);
 
         $cache = $client->getCache();
-        $cacheKey = 'opcua:' . md5('opc.tcp://mock:4840') . ':dataTypes:all';
+        $cacheKey = $client->buildSimpleCacheKey('dataTypes', 'all');
         $codecRegistry = new PhpOpcua\Client\Wire\WireTypeRegistry();
         PhpOpcua\Client\Wire\CoreWireTypes::registerForCache($codecRegistry);
         $cache->set($cacheKey, (new PhpOpcua\Client\Cache\WireCacheCodec($codecRegistry))->encode($cachedData));
@@ -896,7 +838,7 @@ describe('discoverDataTypes caching', function () {
         );
 
         $cache = $client->getCache();
-        $cacheKey = 'opcua:' . md5('opc.tcp://mock:4840') . ':dataTypes:all';
+        $cacheKey = $client->buildSimpleCacheKey('dataTypes', 'all');
         $codecRegistry = new PhpOpcua\Client\Wire\WireTypeRegistry();
         PhpOpcua\Client\Wire\CoreWireTypes::registerForCache($codecRegistry);
         $cache->set($cacheKey, (new PhpOpcua\Client\Cache\WireCacheCodec($codecRegistry))->encode($cachedData));

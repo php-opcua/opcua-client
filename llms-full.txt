@@ -407,7 +407,7 @@ $refs = $client->browseAll('i=85', useCache: false);
 $nodeId = $client->resolveNodeId('/Objects/Server', useCache: false);
 
 // Invalidate all cached variants for one node on the current endpoint.
-// External PSR-16 stores should set a finite default TTL for retired entries.
+// Works on any PSR-16 store. For paths, invalidate the starting node (root i=84 by default).
 $client->invalidateCache(NodeId::numeric(0, 85));
 $client->flushCache();
 

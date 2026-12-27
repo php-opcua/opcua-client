@@ -115,6 +115,8 @@ class FileCache implements CacheInterface
     /**
      * Remove the files belonging to one endpoint and node.
      *
+     * Only node prefixes are accepted: the files of every other key have a hashed name.
+     *
      * @internal
      */
     public function deleteByPrefix(string $prefix): void
@@ -123,8 +125,10 @@ class FileCache implements CacheInterface
             return;
         }
 
-        foreach (glob($this->directory . DIRECTORY_SEPARATOR . $prefix . '*.cache') ?: [] as $file) {
-            @unlink($file);
+        foreach (@scandir($this->directory) ?: [] as $file) {
+            if (str_starts_with($file, $prefix) && str_ends_with($file, '.cache')) {
+                @unlink($this->directory . DIRECTORY_SEPARATOR . $file);
+            }
         }
     }
 
@@ -168,7 +172,7 @@ class FileCache implements CacheInterface
      */
     private function path(string $key): string
     {
-        $name = preg_match('/^opcua\.[a-f0-9]{32}\.[a-f0-9]{25}\z/', $key) === 1 ? $key : sha1($key);
+        $name = preg_match('/^opcua\.[a-f0-9]{32}\.[A-Za-z0-9_.]{1,25}\z/', $key) === 1 ? $key : sha1($key);
 
         return $this->directory . DIRECTORY_SEPARATOR . $name . '.cache';
     }

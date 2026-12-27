@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace PhpOpcua\Client\Client;
 
 use PhpOpcua\Client\Cache\CacheCodecInterface;
-use PhpOpcua\Client\Cache\FileCache;
 use PhpOpcua\Client\Cache\InMemoryCache;
+use PhpOpcua\Client\Cache\NodeCacheStore;
 use PhpOpcua\Client\Event\CacheHit;
 use PhpOpcua\Client\Event\CacheMiss;
 use PhpOpcua\Client\Exception\CacheCorruptedException;
@@ -22,6 +22,13 @@ use Psr\SimpleCache\CacheInterface;
  */
 trait ManagesCacheRuntimeTrait
 {
+    /**
+     * Last node key built, so that cache events can name the node behind the hashed key.
+     *
+     * @var array{string, NodeId}|null
+     */
+    private ?array $lastNodeCacheKey = null;
+
     /**
      * Get the current cache driver, or null if caching is disabled.
      *
@@ -55,15 +62,7 @@ trait ManagesCacheRuntimeTrait
             return;
         }
 
-        $prefix = $this->buildCacheKeyPrefix($this->resolveNodeId($nodeId));
-        if ($this->cache instanceof InMemoryCache || $this->cache instanceof FileCache) {
-            $this->cache->deleteByPrefix($prefix);
-
-            return;
-        }
-
-        // PSR-16 cannot enumerate all parameter combinations. Retire the shared node namespace.
-        $this->cache->delete($prefix);
+        NodeCacheStore::deleteNode($this->cache, $this->buildCacheKeyPrefix($this->resolveNodeId($nodeId)));
     }
 
     /**
@@ -90,24 +89,15 @@ trait ManagesCacheRuntimeTrait
      */
     public function buildCacheKey(string $type, NodeId $nodeId, string $paramsSuffix = ''): string
     {
-        $prefix = $this->buildCacheKeyPrefix($nodeId);
-        $cache = $this->getCache();
-        if ($cache !== null && ! ($cache instanceof InMemoryCache || $cache instanceof FileCache)) {
-            $namespace = $cache->get($prefix);
-            if (! is_string($namespace)) {
-                $namespace = bin2hex(random_bytes(16));
-                $cache->set($prefix, $namespace);
-            }
+        $key = NodeCacheStore::key($this->buildCacheKeyPrefix($nodeId), $type, $paramsSuffix);
+        $this->lastNodeCacheKey = [$key, $nodeId];
 
-            return hash('sha256', $namespace . ':' . $type . ':' . $paramsSuffix);
-        }
-
-        return $prefix . substr(hash('sha256', $type . ':' . $paramsSuffix), 0, 25);
+        return $key;
     }
 
     private function buildCacheKeyPrefix(NodeId $nodeId): string
     {
-        return 'opcua.' . md5(($this->lastEndpointUrl ?? 'unknown') . "\0" . $nodeId) . '.';
+        return NodeCacheStore::nodePrefix($this->lastEndpointUrl ?? 'unknown', (string) $nodeId);
     }
 
     /**
@@ -119,13 +109,7 @@ trait ManagesCacheRuntimeTrait
      */
     public function buildSimpleCacheKey(string $type, string $paramsSuffix = ''): string
     {
-        $endpointHash = md5($this->lastEndpointUrl ?? 'unknown');
-        $key = sprintf('opcua:%s:%s', $endpointHash, $type);
-        if ($paramsSuffix !== '') {
-            $key .= ':' . $paramsSuffix;
-        }
-
-        return $key;
+        return NodeCacheStore::key(NodeCacheStore::endpointPrefix($this->lastEndpointUrl ?? 'unknown'), $type, $paramsSuffix);
     }
 
     /**
@@ -141,20 +125,23 @@ trait ManagesCacheRuntimeTrait
         $this->ensureCacheInitialized();
 
         if ($useCache && $this->cache !== null) {
+            $operation = NodeCacheStore::operation($key);
+            [$nodeKey, $keyNodeId] = $this->lastNodeCacheKey ?? [null, null];
+            $nodeId = $nodeKey === $key ? $keyNodeId : null;
             $raw = $this->cache->get($key);
             $cached = $this->decodeCacheValue($key, $raw);
             if ($cached !== null) {
-                $this->dispatch(fn () => new CacheHit($this, $key));
+                $this->dispatch(fn () => new CacheHit($this, $key, $operation, $nodeId));
 
                 return $cached;
             }
-            $this->dispatch(fn () => new CacheMiss($this, $key));
+            $this->dispatch(fn () => new CacheMiss($this, $key, $operation, $nodeId));
         }
 
         $result = $fetcher();
 
         if ($useCache && $this->cache !== null) {
-            $this->cache->set($key, $this->cacheCodec->encode($result));
+            NodeCacheStore::set($this->cache, $key, $this->cacheCodec->encode($result));
         }
 
         return $result;
