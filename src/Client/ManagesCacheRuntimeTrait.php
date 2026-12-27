@@ -6,6 +6,7 @@ namespace PhpOpcua\Client\Client;
 
 use PhpOpcua\Client\Cache\CacheCodecInterface;
 use PhpOpcua\Client\Cache\InMemoryCache;
+use PhpOpcua\Client\Cache\NodeCacheStore;
 use PhpOpcua\Client\Event\CacheHit;
 use PhpOpcua\Client\Event\CacheMiss;
 use PhpOpcua\Client\Exception\CacheCorruptedException;
@@ -21,6 +22,13 @@ use Psr\SimpleCache\CacheInterface;
  */
 trait ManagesCacheRuntimeTrait
 {
+    /**
+     * Last node key built, so that cache events can name the node behind the hashed key.
+     *
+     * @var array{string, NodeId}|null
+     */
+    private ?array $lastNodeCacheKey = null;
+
     /**
      * Get the current cache driver, or null if caching is disabled.
      *
@@ -54,22 +62,7 @@ trait ManagesCacheRuntimeTrait
             return;
         }
 
-        $nodeId = $this->resolveNodeId($nodeId);
-        $prefix = $this->buildCacheKeyPrefix($nodeId);
-
-        if ($this->cache instanceof InMemoryCache) {
-            $this->invalidateByPrefix($prefix);
-
-            return;
-        }
-
-        $this->cache->delete($prefix . ':browse');
-        $this->cache->delete($prefix . ':browseAll');
-        $this->cache->delete($prefix . ':writeType');
-
-        foreach ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 26] as $attr) {
-            $this->cache->delete($prefix . ':readMeta:' . $attr);
-        }
+        NodeCacheStore::deleteNode($this->cache, $this->buildCacheKeyPrefix($this->resolveNodeId($nodeId)));
     }
 
     /**
@@ -96,26 +89,15 @@ trait ManagesCacheRuntimeTrait
      */
     public function buildCacheKey(string $type, NodeId $nodeId, string $paramsSuffix = ''): string
     {
-        $endpointHash = md5($this->lastEndpointUrl ?? 'unknown');
-        $key = sprintf('opcua:%s:%s:%s', $endpointHash, $type, $nodeId->__toString());
-        if ($paramsSuffix !== '') {
-            $key .= ':' . $paramsSuffix;
-        }
+        $key = NodeCacheStore::key($this->buildCacheKeyPrefix($nodeId), $type, $paramsSuffix);
+        $this->lastNodeCacheKey = [$key, $nodeId];
 
         return $key;
     }
 
-    /**
-     * Build a cache key prefix for node-level invalidation.
-     *
-     * @param NodeId $nodeId The target node.
-     * @return string
-     */
     private function buildCacheKeyPrefix(NodeId $nodeId): string
     {
-        $endpointHash = md5($this->lastEndpointUrl ?? 'unknown');
-
-        return sprintf('opcua:%s:%s', $endpointHash, $nodeId->__toString());
+        return NodeCacheStore::nodePrefix($this->lastEndpointUrl ?? 'unknown', (string) $nodeId);
     }
 
     /**
@@ -127,13 +109,7 @@ trait ManagesCacheRuntimeTrait
      */
     public function buildSimpleCacheKey(string $type, string $paramsSuffix = ''): string
     {
-        $endpointHash = md5($this->lastEndpointUrl ?? 'unknown');
-        $key = sprintf('opcua:%s:%s', $endpointHash, $type);
-        if ($paramsSuffix !== '') {
-            $key .= ':' . $paramsSuffix;
-        }
-
-        return $key;
+        return NodeCacheStore::key(NodeCacheStore::endpointPrefix($this->lastEndpointUrl ?? 'unknown'), $type, $paramsSuffix);
     }
 
     /**
@@ -149,20 +125,23 @@ trait ManagesCacheRuntimeTrait
         $this->ensureCacheInitialized();
 
         if ($useCache && $this->cache !== null) {
+            $operation = NodeCacheStore::operation($key);
+            [$nodeKey, $keyNodeId] = $this->lastNodeCacheKey ?? [null, null];
+            $nodeId = $nodeKey === $key ? $keyNodeId : null;
             $raw = $this->cache->get($key);
             $cached = $this->decodeCacheValue($key, $raw);
             if ($cached !== null) {
-                $this->dispatch(fn () => new CacheHit($this, $key));
+                $this->dispatch(fn () => new CacheHit($this, $key, $operation, $nodeId));
 
                 return $cached;
             }
-            $this->dispatch(fn () => new CacheMiss($this, $key));
+            $this->dispatch(fn () => new CacheMiss($this, $key, $operation, $nodeId));
         }
 
         $result = $fetcher();
 
         if ($useCache && $this->cache !== null) {
-            $this->cache->set($key, $this->cacheCodec->encode($result));
+            NodeCacheStore::set($this->cache, $key, $this->cacheCodec->encode($result));
         }
 
         return $result;
@@ -198,19 +177,6 @@ trait ManagesCacheRuntimeTrait
         if (! $this->cacheInitialized) {
             $this->cache = new InMemoryCache(300);
             $this->cacheInitialized = true;
-        }
-    }
-
-    /**
-     * Delete all InMemoryCache entries whose keys start with the given prefix.
-     *
-     * @param string $prefix The key prefix to match.
-     * @return void
-     */
-    private function invalidateByPrefix(string $prefix): void
-    {
-        if ($this->cache instanceof InMemoryCache) {
-            $this->cache->deleteByPrefix($prefix);
         }
     }
 }

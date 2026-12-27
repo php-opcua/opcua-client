@@ -346,7 +346,7 @@ describe('ManagesTypeDiscoveryTrait via MockTransport', function () {
 
         $client = setupConnectedClient($mock);
         $cache = $client->getCache();
-        $cacheKey = 'opcua:' . md5('opc.tcp://mock:4840') . ':dataTypes:all';
+        $cacheKey = $client->buildSimpleCacheKey('dataTypes', 'all');
         // Write a payload that looks wire-encoded but uses an unknown __t so decode() fails.
         $cache->set($cacheKey, 'opcua.wire.v1:' . json_encode(['__t' => 'NotRegisteredTypeId', 'v' => 0]));
 

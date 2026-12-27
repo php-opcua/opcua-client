@@ -6,6 +6,7 @@ namespace PhpOpcua\Client\Module\ReadWrite;
 
 use PhpOpcua\Client\Builder\ReadMultiBuilder;
 use PhpOpcua\Client\Builder\WriteMultiBuilder;
+use PhpOpcua\Client\Cache\NodeCacheStore;
 use PhpOpcua\Client\Event\NodeValueRead;
 use PhpOpcua\Client\Event\NodeValueWriteFailed;
 use PhpOpcua\Client\Event\NodeValueWritten;
@@ -97,7 +98,7 @@ class ReadWriteModule extends ServiceModule
             $this->kernel->ensureCacheInitialized();
             $cache = $this->kernel->getCache();
             if ($cache !== null) {
-                $cache->set($cacheKey, $this->kernel->getCacheCodec()->encode($dataValue));
+                NodeCacheStore::set($cache, $cacheKey, $this->kernel->getCacheCodec()->encode($dataValue));
             }
 
             return $dataValue;
@@ -468,7 +469,7 @@ class ReadWriteModule extends ServiceModule
         foreach ($uncachedNodes as $i => $node) {
             $variant = $dataValues[$i]->getVariant();
             if ($variant !== null && $cache !== null) {
-                $cache->set($node['cacheKey'], $codec->encode($variant->type));
+                NodeCacheStore::set($cache, $node['cacheKey'], $codec->encode($variant->type));
             }
         }
     }
