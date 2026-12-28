@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/ClientTraitsCoverageTest.php';
 
+use PhpOpcua\Client\Client;
 use PhpOpcua\Client\Exception\InvalidNodeIdException;
+use PhpOpcua\Client\Types\BuiltinType;
 use PhpOpcua\Client\Types\ConnectionState;
 use PhpOpcua\Client\Types\NodeId;
 
@@ -122,10 +124,10 @@ describe('String NodeId parameter support', function () {
         $mock->addResponse(buildMsgResponse(634, function (PhpOpcua\Client\Encoding\BinaryEncoder $e) {
             $e->writeInt32(2);
             $e->writeByte(0x01);
-            $e->writeByte(PhpOpcua\Client\Types\BuiltinType::Int32->value);
+            $e->writeByte(BuiltinType::Int32->value);
             $e->writeInt32(10);
             $e->writeByte(0x01);
-            $e->writeByte(PhpOpcua\Client\Types\BuiltinType::Int32->value);
+            $e->writeByte(BuiltinType::Int32->value);
             $e->writeInt32(20);
             $e->writeInt32(0);
         }));
@@ -152,7 +154,7 @@ describe('String NodeId parameter support', function () {
         $client = setupConnectedClient($mock);
         setClientProperty($client, 'autoDetectWriteType', false);
         $results = $client->writeMulti([
-            ['nodeId' => 'ns=2;i=1001', 'value' => 42, 'type' => PhpOpcua\Client\Types\BuiltinType::Int32],
+            ['nodeId' => 'ns=2;i=1001', 'value' => 42, 'type' => BuiltinType::Int32],
         ]);
 
         expect($results)->toBe([0]);
@@ -168,7 +170,7 @@ describe('String NodeId parameter support', function () {
 
         $client = setupConnectedClient($mock);
         setClientProperty($client, 'autoDetectWriteType', false);
-        $status = $client->write('ns=2;i=1001', 42, PhpOpcua\Client\Types\BuiltinType::Int32);
+        $status = $client->write('ns=2;i=1001', 42, BuiltinType::Int32);
 
         expect($status)->toBe(0);
     });
@@ -222,4 +224,25 @@ describe('String NodeId parameter support', function () {
 
         expect($nodeId->identifier)->toBe(2253);
     });
+
+    it('sends nothing when a numeric NodeId is malformed or out of range', function (Closure $call, string $nodeId) {
+        $mock = new MockTransport();
+        $client = setupConnectedClient($mock);
+
+        expect(fn () => $call($client, $nodeId))->toThrow(InvalidNodeIdException::class);
+        expect($mock->sent)->toBe([]);
+    })->with([
+        'read' => [fn (Client $client, string $nodeId) => $client->read($nodeId)],
+        'write' => [fn (Client $client, string $nodeId) => $client->write($nodeId, 1, BuiltinType::Int32)],
+        'write with type detection' => [fn (Client $client, string $nodeId) => $client->write($nodeId, 1)],
+        'readMulti' => [fn (Client $client, string $nodeId) => $client->readMulti([
+            ['nodeId' => 'ns=2;i=1'],
+            ['nodeId' => $nodeId],
+        ])],
+        'writeMulti' => [fn (Client $client, string $nodeId) => $client->writeMulti([
+            ['nodeId' => 'ns=2;i=1', 'value' => 1, 'type' => BuiltinType::Int32],
+            ['nodeId' => $nodeId, 'value' => 1, 'type' => BuiltinType::Int32],
+        ])],
+        'browse' => [fn (Client $client, string $nodeId) => $client->browse($nodeId)],
+    ])->with(['ns=2;i=47B', 'ns=abc;i=23', 'ns=65537;i=47', 'ns=2;i=4294967297']);
 });

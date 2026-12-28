@@ -50,6 +50,9 @@ class InMemoryCache implements CacheInterface
     public function set(string $key, mixed $value, null|int|\DateInterval $ttl = null): bool
     {
         $seconds = $this->resolveTtl($ttl);
+        if ($ttl !== null && $seconds <= 0) {
+            return $this->delete($key);
+        }
 
         $this->store[$key] = [
             'value' => $value,

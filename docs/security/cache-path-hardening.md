@@ -126,7 +126,7 @@ skip the window, flush persistent caches at deploy time:
 <!-- @code-block language="bash" label="redis flush at deploy" -->
 ```bash
 # Flush only the OPC UA keyspace, if you've kept it isolated.
-redis-cli --scan --pattern 'opcua:*' | xargs -L 100 redis-cli DEL
+redis-cli --scan --pattern 'opcua[:.]*' | xargs -L 100 redis-cli DEL
 ```
 <!-- @endcode-block -->
 

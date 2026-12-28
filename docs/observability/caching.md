@@ -21,17 +21,21 @@ means **`InMemoryCache` with a 300-second TTL**. Plug in any PSR-16
 
 | Operation                          | Cached?  | Key shape                                            |
 | ---------------------------------- | -------- | ---------------------------------------------------- |
-| `browse()` / `browseAll()`         | Yes      | `opcua:{endpoint_hash}:browse:{nodeId}:{direction}:{includeSubtypes}:{nodeClassMask}` |
+| `browse()` / `browseAll()`         | Yes      | `opcua.{node_hash}.browse.{direction}.{includeSubtypes}.{nodeClassMask}` |
 | `browseRecursive()`                | Indirect | Each internal `browseAll()` call hits its own cache  |
 | `browseNext()`                     | No       | Continuation points are session-specific             |
-| `resolveNodeId()` / `translateBrowsePaths()` | Yes | `opcua:{endpoint_hash}:resolve:{startingNodeId}:{path_hash}` |
-| `getEndpoints()`                   | Yes      | `opcua:{endpoint_hash}:endpoints:{url_hash}`         |
-| `discoverDataTypes()`              | Yes      | `opcua:{endpoint_hash}:dataTypes:{namespaceIndex\|all}` |
-| `read()` for non-Value attributes  | Opt-in   | `opcua:{endpoint_hash}:metadata:{nodeId}:{attributeId}` |
-| `read()` for Value (attribute 13)  | **Never**| —                                                     |
-| `write()` / `call()` / `historyRead*` | Never  | —                                                     |
+| `resolveNodeId()`                  | Yes      | `opcua.{node_hash}.resolve.{path_hash}`, on the starting node |
+| `getEndpoints()`                   | Yes      | `opcua.e.{endpoint_hash}.endpoints.{url_hash}`       |
+| `discoverDataTypes()`              | Yes      | `opcua.e.{endpoint_hash}.dataTypes.{namespaceIndex\|all}` |
+| `read()` for non-Value attributes  | Opt-in   | `opcua.{node_hash}.readMeta.{attributeId}`           |
+| `read()` for Value (attribute 13)  | **Never**| —                                                    |
+| `write()` type auto-detection      | Yes      | `opcua.{node_hash}.writeType`                        |
+| `call()` / `historyRead*`          | Never    | —                                                    |
 
-The endpoint hash means two clients targeting different servers never
+`{node_hash}` covers the endpoint and the NodeId. Keys use only the
+characters and the 64-character length that every PSR-16 store must accept.
+
+The endpoint is part of every key, so two clients targeting different servers never
 share a cached entry. Bypass per call with `useCache: false` where the
 flag is supported; flush all entries with `$client->flushCache()`;
 invalidate one node across all operations with
@@ -40,6 +44,10 @@ invalidate one node across all operations with
 ## Configuring the cache
 
 `InMemoryCache` is the default, scoped to the `Client` instance.
+Both built-in caches accept a default TTL of zero for unlimited storage.
+When calling `set()` or `setMultiple()` directly, omit the TTL to use that
+default. Passing an explicit TTL of zero or less deletes the entry.
+
 Replace it with any PSR-16 implementation:
 
 <!-- @code-block language="php" label="examples/caching.php" -->
@@ -137,6 +145,10 @@ Two events ride on the cache path:
 | `CacheHit`  | A cached value was returned                   | `key`, `operation`, `nodeId`  |
 | `CacheMiss` | A miss triggered a server round-trip          | `key`, `operation`, `nodeId`  |
 
+`operation` is the kind of entry (`browse`, `browseAll`, `resolve`,
+`readMeta`, `writeType`, `endpoints`). `nodeId` is null for entries that
+belong to the whole endpoint.
+
 Wire a PSR-14 listener to measure hit rate:
 
 <!-- @code-block language="php" label="hit-rate metric" -->
@@ -159,9 +171,19 @@ $client->invalidateCache(NodeId::numeric(2, 1001));
 ```
 <!-- @endcode-block -->
 
-Drops every cache entry whose key includes that NodeId — browse,
-resolve, metadata. Useful after a write you know changed the
-structure.
+Drops every cached entry of that node on this endpoint — browse, metadata,
+write type and paths resolved from it — whatever their parameters. For path
+resolution pass the starting node, which is the root (`i=84`) by default.
+
+It works on any PSR-16 store. PSR-16 cannot list keys, so on third-party
+stores (Redis, Laravel, Symfony) the client also keeps a small index per
+node: storing an entry costs one extra read and write, a cache hit costs
+nothing more. Two processes storing entries of the same node at the same
+moment can lose one index record; that entry then lives until its TTL, so
+give shared stores a finite default TTL.
+
+Custom modules that write to the cache should do so through
+`cachedFetch()`: entries set directly on a third-party store are not indexed.
 
 **Everything:**
 

@@ -93,8 +93,8 @@ Further `Alarm*` events derived from the same `EventNotification` fields, dispat
 
 ### Cache (2)
 
-- `CacheHit($client, string $key)`
-- `CacheMiss($client, string $key)`
+- `CacheHit($client, string $key, ?string $operation, ?NodeId $nodeId)`
+- `CacheMiss($client, string $key, ?string $operation, ?NodeId $nodeId)`
 
 ### Retry / reconnect (3)
 

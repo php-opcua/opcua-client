@@ -8,8 +8,18 @@
 
 ### Fixed
 
+- Reject malformed numeric NodeIds and out-of-range namespace indexes and identifiers.
 - Preserve fractional TCP read timeouts for outgoing and reverse connections.
 - Preserve microseconds when converting DateTime values to and from OPC UA ticks.
+- Invalidate all cached operation variants for the specified node and endpoint. Existing node cache entries will be repopulated after upgrading.
+- Honor explicit zero and negative TTLs in both built-in caches while preserving unlimited storage for a default TTL of zero.
+- `invalidateCache()` now removes the cached entries of the node. It looked for keys in a different format from the stored ones, so it never deleted anything. It covers every browse variant, resolved paths, metadata and write types, on the built-in caches and on any PSR-16 store.
+- Cache keys use only characters allowed by PSR-16. The old `:` separator made Symfony's `Psr16Cache` throw when PHP assertions are enabled.
+
+### Changed
+
+- Cache keys have a new format, for example `opcua.{node_hash}.browse.0.1.0`. Entries written by earlier versions are ignored and expire with their TTL: flush persistent caches without a TTL when upgrading.
+- `CacheHit` and `CacheMiss` expose `operation` and `nodeId`, as already documented.
 
 ## [v4.6.0] - 2026-09-17 Self-Healing
 

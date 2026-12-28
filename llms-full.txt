@@ -24,7 +24,7 @@ composer require php-opcua/opcua-client
 ### Features
 
 - Binary Protocol — full OPC UA binary encoding/decoding over TCP
-- Human-readable NodeId strings — all methods accept `'i=2259'` or `'ns=2;s=MyNode'` in addition to NodeId objects; invalid strings throw InvalidNodeIdException
+- Human-readable NodeId strings — all methods accept `'i=2259'` or `'ns=2;s=MyNode'` in addition to NodeId objects; invalid strings throw InvalidNodeIdException (decimal UInt16 namespace index and UInt32 numeric identifier)
 - Browse — navigate the server address space, recursive browsing with automatic continuation
 - Path Resolution — resolve paths like /Objects/MyPLC/Temperature to NodeIds
 - Read/Write — single and multi operations with all OPC UA data types, automatic write type detection (read-before-write) with PSR-16 caching and type mismatch validation, configurable via setAutoDetectWriteType()
@@ -389,6 +389,7 @@ use PhpOpcua\Client\Cache\InMemoryCache;
 use PhpOpcua\Client\Cache\FileCache;
 
 // Default: InMemoryCache with 300s TTL (active out of the box)
+// An explicit non-positive TTL deletes the entry. Omit the TTL to use the configured default.
 
 // File-based cache (on the builder, before connect)
 $builder = ClientBuilder::create();
@@ -405,7 +406,8 @@ $refs = $client->browse('i=85', useCache: false);
 $refs = $client->browseAll('i=85', useCache: false);
 $nodeId = $client->resolveNodeId('/Objects/Server', useCache: false);
 
-// Invalidation
+// Invalidate all cached variants for one node on the current endpoint.
+// Works on any PSR-16 store. For paths, invalidate the starting node (root i=84 by default).
 $client->invalidateCache(NodeId::numeric(0, 85));
 $client->flushCache();
 
