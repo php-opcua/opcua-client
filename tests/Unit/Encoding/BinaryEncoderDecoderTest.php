@@ -160,6 +160,60 @@ describe('BinaryEncoder/Decoder round-trip', function () {
         }
     });
 
+    it('gives 1000 consecutive microseconds distinct encodings and exact round trips', function () {
+        $start = new DateTimeImmutable('2026-01-01 10:00:00 UTC');
+        $encodings = [];
+        for ($i = 0; $i < 1000; $i++) {
+            $date = $start->modify("+{$i} microseconds");
+            $encoder = new BinaryEncoder();
+            $encoder->writeDateTime($date);
+            $encodings[$encoder->getBuffer()] = true;
+
+            expect((new BinaryDecoder($encoder->getBuffer()))->readDateTime() == $date)->toBeTrue();
+        }
+
+        expect($encodings)->toHaveCount(1000);
+    });
+
+    it('encodes DateTime boundary values', function (string $date, int $ticks, ?string $decoded) {
+        $encoder = new BinaryEncoder();
+        $encoder->writeDateTime(new DateTimeImmutable($date));
+
+        expect($encoder->getBuffer())->toBe(pack('P', $ticks));
+        expect((new BinaryDecoder($encoder->getBuffer()))->readDateTime()?->format('Y-m-d H:i:s.u'))->toBe($decoded);
+    })->with([
+        'before 1601' => ['1600-12-31 23:59:59.999999 UTC', 0, null],
+        'year 1' => ['0001-01-01 00:00:00 UTC', 0, null],
+        'start of 1601' => ['1601-01-01 00:00:00 UTC', 0, null],
+        'first representable microsecond' => ['1601-01-01 00:00:00.000001 UTC', 10, '1601-01-01 00:00:00.000001'],
+        'microsecond before the Unix epoch' => ['1969-12-31 23:59:59.999999 UTC', 116444735999999990, '1969-12-31 23:59:59.999999'],
+        'Unix epoch' => ['1970-01-01 00:00:00 UTC', 116444736000000000, '1970-01-01 00:00:00.000000'],
+        'non-UTC time zone' => ['2026-07-01 12:00:00.999999 Europe/Rome', 134273736009999990, '2026-07-01 10:00:00.999999'],
+        'last microsecond of 9999' => ['9999-12-31 23:59:59.999999 UTC', 2650467743999999990, '9999-12-31 23:59:59.999999'],
+    ]);
+
+    it('encodes dates after the year 9999 as the maximum Int64', function (int $year) {
+        $encoder = new BinaryEncoder();
+        $encoder->writeDateTime((new DateTimeImmutable('2026-01-01 00:00:00 UTC'))->setDate($year, 1, 1));
+
+        expect($encoder->getBuffer())->toBe(pack('P', PHP_INT_MAX));
+    })->with([10000, 40000]);
+
+    it('keeps the maximum Int64 DateTime unchanged when decoded and encoded again', function () {
+        $encoder = new BinaryEncoder();
+        $encoder->writeDateTime((new BinaryDecoder(pack('P', PHP_INT_MAX)))->readDateTime());
+
+        expect($encoder->getBuffer())->toBe(pack('P', PHP_INT_MAX));
+    });
+
+    it('drops sub-microsecond ticks without rounding', function (int $ticks, ?string $expected) {
+        expect((new BinaryDecoder(pack('P', $ticks)))->readDateTime()?->format('Y-m-d H:i:s.u'))->toBe($expected);
+    })->with([
+        [134117352001234569, '2026-01-01 10:00:00.123456'],
+        [116444735999999999, '1969-12-31 23:59:59.999999'],
+        [2650467743999999999, '9999-12-31 23:59:59.999999'],
+    ]);
+
     it('encodes and decodes DateTime', function () {
         $encoder = new BinaryEncoder();
         $date = new DateTimeImmutable('2024-01-15T10:30:00Z');
