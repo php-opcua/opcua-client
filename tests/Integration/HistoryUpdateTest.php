@@ -35,16 +35,10 @@ function makeHistDv(float $value, string $offset): DataValue
 /**
  * @param DataValue[] $raw
  */
-function findNearTimestamp(array $raw, DateTimeImmutable $ts): ?DataValue
+function findByTimestamp(array $raw, DateTimeImmutable $ts): ?DataValue
 {
-    // OPC UA encodes timestamps as 100-ns FILETIME ticks, so PHP microsecond
-    // precision can drift by 1us across a round-trip. Match within ±10us.
-    $target = (float) $ts->format('U.u');
     foreach ($raw as $dv) {
-        if ($dv->sourceTimestamp === null) {
-            continue;
-        }
-        if (abs((float) $dv->sourceTimestamp->format('U.u') - $target) < 0.00001) {
+        if ($dv->sourceTimestamp == $ts) {
             return $dv;
         }
     }
@@ -83,6 +77,37 @@ describe('HistoryUpdate Data ops (integration vs open62541-historizing)', functi
         }
     })->group('integration');
 
+    it('stores and returns samples one microsecond apart', function () {
+        $client = null;
+        try {
+            $client = TestHelper::connectForHistorizing();
+
+            $start = new DateTimeImmutable('-3 hours ' . random_int(1, 600) . ' seconds');
+            $samples = [];
+            $expected = [];
+            for ($i = 0; $i < 50; $i++) {
+                $ts = $start->modify("+{$i} microseconds");
+                $samples[] = new DataValue(new Variant(BuiltinType::Double, (float) $i), StatusCode::Good, $ts);
+                $expected[$ts->format('U.u')] = (float) $i;
+            }
+
+            foreach ($client->historyInsertData(HISTORIZING_NODE, $samples) as $status) {
+                expect(StatusCode::isGood($status))->toBeTrue();
+            }
+
+            $actual = [];
+            $raw = $client->historyReadRaw(HISTORIZING_NODE, $start->modify('-1 second'), $start->modify('+1 second'));
+            foreach ($samples as $sample) {
+                $match = findByTimestamp($raw, $sample->sourceTimestamp);
+                expect($match)->not->toBeNull();
+                $actual[$match->sourceTimestamp->format('U.u')] = $match->getValue();
+            }
+            expect($actual)->toBe($expected);
+        } finally {
+            TestHelper::safeDisconnect($client);
+        }
+    })->group('integration');
+
     it('historyReplaceData updates an existing value', function () {
         $client = null;
         try {
@@ -104,7 +129,7 @@ describe('HistoryUpdate Data ops (integration vs open62541-historizing)', functi
                 (clone $ts)->modify('-1 second'),
                 (clone $ts)->modify('+1 second'),
             );
-            $match = findNearTimestamp($raw, $ts);
+            $match = findByTimestamp($raw, $ts);
             expect($match)->not->toBeNull();
             expect($match->getValue())->toBe(200.0);
         } finally {

@@ -10,6 +10,8 @@
 
 - Reject malformed numeric NodeIds and out-of-range namespace indexes and identifiers.
 - Preserve fractional TCP read timeouts for outgoing and reverse connections.
+- Preserve microseconds when converting DateTime values to and from OPC UA ticks.
+- Encode DateTime values before 1601 as 0 and after the year 9999 as the maximum Int64, instead of negative or overflowed ticks.
 - Invalidate all cached operation variants for the specified node and endpoint. Existing node cache entries will be repopulated after upgrading.
 - Honor explicit zero and negative TTLs in both built-in caches while preserving unlimited storage for a default TTL of zero.
 - `invalidateCache()` now removes the cached entries of the node. It looked for keys in a different format from the stored ones, so it never deleted anything. It covers every browse variant, resolved paths, metadata and write types, on the built-in caches and on any PSR-16 store.

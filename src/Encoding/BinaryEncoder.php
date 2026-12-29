@@ -19,6 +19,9 @@ use PhpOpcua\Client\Types\Variant;
  */
 class BinaryEncoder
 {
+    /** Seconds from 1601-01-01 to 10000-01-01 UTC. */
+    private const DATETIME_YEAR_10000_SECONDS = 265046774400;
+
     private string $buffer = '';
 
     /**
@@ -156,6 +159,10 @@ class BinaryEncoder
     }
 
     /**
+     * Write a DateTime as 100 ns ticks since 1601-01-01 UTC. Dates before 1601 are
+     * written as 0 and dates after the year 9999 as the maximum Int64, the limits
+     * defined by OPC UA Part 6.
+     *
      * @param ?DateTimeImmutable $value
      */
     public function writeDateTime(?DateTimeImmutable $value): void
@@ -166,10 +173,19 @@ class BinaryEncoder
             return;
         }
 
-        $unixTimestamp = (float) $value->format('U.u');
-        $epochOffset = 11644473600;
-        $opcuaTimestamp = (int) (($unixTimestamp + $epochOffset) * 10_000_000);
-        $this->writeInt64($opcuaTimestamp);
+        $seconds = $value->getTimestamp() + 11644473600;
+        if ($seconds < 0) {
+            $this->writeInt64(0);
+
+            return;
+        }
+        if ($seconds >= self::DATETIME_YEAR_10000_SECONDS) {
+            $this->writeInt64(PHP_INT_MAX);
+
+            return;
+        }
+
+        $this->writeInt64($seconds * 10_000_000 + (int) $value->format('u') * 10);
     }
 
     /**
