@@ -102,7 +102,12 @@ Renew the secure channel security token at 75% of its lifetime (default
 closing](../connection/opening-and-closing.md#security-token-renewal).
 
 <!-- @method name="setAutoRetry(int \$maxRetries): self" returns="self" visibility="public" -->
+<!-- @method name="setOperationRetries(?int \$read = null, ?int \$write = null, ?int \$call = null): self" returns="self" visibility="public" -->
 <!-- @method name="setBatchSize(int \$batchSize): self" returns="self" visibility="public" -->
+
+`setOperationRetries()` overrides the retry count for reads, writes and
+method calls. See [Limits per
+operation](../connection/timeouts-and-retry.md#limits-per-operation).
 
 Defaults: timeout `5.0` s, retry `0`, batch size auto-detected from
 the server's `MaxNodesPerRead` / `MaxNodesPerWrite` operational limits.

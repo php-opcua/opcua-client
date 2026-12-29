@@ -170,6 +170,9 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
 
     private ?int $autoRetry;
 
+    /** @var array<string, int> */
+    private array $operationRetries = [];
+
     private ?int $batchSize;
 
     private ?int $serverMaxNodesPerRead = null;
@@ -235,6 +238,7 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
      * @param bool $renewSecurityToken Renew the secure channel security token at 75% of its lifetime.
      * @param bool $reactivateSession Reactivate the current session on the new secure channel when reconnecting.
      * @param ?SessionState $resumeSession Session to reactivate instead of creating a new one.
+     * @param array<string, int> $operationRetries Retry limits by {@see Kernel\RetryOperation} value, overriding $autoRetry.
      *
      * @throws Exception\ConfigurationException If the endpoint URL is invalid.
      * @throws ConnectionException If the TCP connection or handshake fails.
@@ -276,6 +280,7 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
         bool $renewSecurityToken = true,
         bool $reactivateSession = true,
         ?SessionState $resumeSession = null,
+        array $operationRetries = [],
     ) {
         $this->securityPolicy = $securityPolicy;
         $this->securityMode = $securityMode;
@@ -297,6 +302,7 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
         $this->cacheCodec = $cacheCodec;
         $this->timeout = $timeout;
         $this->autoRetry = $autoRetry;
+        $this->operationRetries = $operationRetries;
         $this->batchSize = $batchSize;
         $this->defaultBrowseMaxDepth = $defaultBrowseMaxDepth;
         $this->autoDetectWriteType = $autoDetectWriteType;

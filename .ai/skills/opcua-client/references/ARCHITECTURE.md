@@ -83,7 +83,7 @@ How `opcua-client` is wired internally (current source: v4.5.0). Read this when:
 ### Kernel (modules' contract on the client)
 
 - **`PhpOpcua\Client\Kernel\ClientKernelInterface`** — what every `ServiceModule` is allowed to call on the client:
-  - `executeWithRetry(Closure $operation): mixed` — auto-reconnect wrapper (the retry budget comes from the configured `autoRetry`, not a parameter)
+  - `executeWithRetry(Closure $operation, ?RetryOperation $type = null): mixed` — auto-reconnect wrapper. The retry budget comes from the configuration: `setOperationRetries()` for `RetryOperation::Read` / `Write` / `Call`, `setAutoRetry()` otherwise
   - `ensureConnected(): void` — guards
   - `send(string $data): void` / `receive(): string` — wire-level I/O via the transport
   - `createDecoder(string $data): BinaryDecoder`

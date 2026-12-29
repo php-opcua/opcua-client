@@ -130,6 +130,43 @@ $value = $client->read('i=2261');   // up to 4 attempts total
 ```
 <!-- @endcode-block -->
 
+### Limits per operation
+
+<!-- @method name="ClientBuilder::setOperationRetries(?int \$read = null, ?int \$write = null, ?int \$call = null): self" returns="self" visibility="public" -->
+
+When the connection drops before the response arrives, the server may
+already have applied the write or run the method. Repeating a read is
+harmless; repeating a command may execute it twice. Set separate limits
+to retry reads only:
+
+<!-- @code-block language="php" label="retry reads, never repeat commands" -->
+```php
+$client = ClientBuilder::create()
+    ->setAutoRetry(3)
+    ->setOperationRetries(write: 0, call: 0)
+    ->connect('opc.tcp://plc.local:4840');
+```
+<!-- @endcode-block -->
+
+| Limit   | Applies to                                          |
+| ------- | --------------------------------------------------- |
+| `read`  | `read()`, `readMulti()`                             |
+| `write` | `write()`, `writeMulti()`                           |
+| `call`  | `call()`, and the file transfer methods built on it |
+
+- An omitted or `null` limit uses `setAutoRetry()`. So does every other
+  operation: browse, history updates, node management, subscriptions.
+- Each batch of a `readMulti()` or `writeMulti()` has its own budget.
+- Each call to `setOperationRetries()` replaces the previous limits. A
+  negative limit throws `InvalidArgumentException`.
+- [Expired sessions](#expired-sessions) are still recreated with a limit
+  of `0`: the server rejects those requests without executing them.
+
+With a limit of `0`, a lost connection leaves the client in the `Broken`
+state: check the device, then call `reconnect()` before sending the next
+command. The limits avoid automatic repeats, they do not guarantee that a
+command runs exactly once.
+
 ### What counts as recoverable
 
 The retry path triggers on transport-level failures and channel/session

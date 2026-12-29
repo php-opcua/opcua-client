@@ -14,6 +14,7 @@ use PhpOpcua\Client\Event\WriteTypeDetected;
 use PhpOpcua\Client\Event\WriteTypeDetecting;
 use PhpOpcua\Client\Exception\ConnectionException;
 use PhpOpcua\Client\Exception\WriteTypeDetectionException;
+use PhpOpcua\Client\Kernel\RetryOperation;
 use PhpOpcua\Client\Module\ServiceModule;
 use PhpOpcua\Client\Protocol\SessionService;
 use PhpOpcua\Client\Types\AttributeId;
@@ -177,7 +178,7 @@ class ReadWriteModule extends ServiceModule
             }
 
             return $statusCode;
-        });
+        }, RetryOperation::Write);
     }
 
     /**
@@ -222,7 +223,7 @@ class ReadWriteModule extends ServiceModule
             $this->kernel->log()->debug('WriteMulti response: {count} result(s)', $this->kernel->logContext(['count' => count($results)]));
 
             return $results;
-        });
+        }, RetryOperation::Write);
     }
 
     /**
@@ -262,7 +263,7 @@ class ReadWriteModule extends ServiceModule
             $this->kernel->log()->debug('Call response: statusCode={status}', $this->kernel->logContext(['status' => $result->statusCode]));
 
             return $result;
-        });
+        }, RetryOperation::Call);
     }
 
     /**
@@ -290,7 +291,7 @@ class ReadWriteModule extends ServiceModule
             $this->kernel->log()->debug('ReadMulti response: {count} value(s)', $this->kernel->logContext(['count' => count($results)]));
 
             return $results;
-        });
+        }, RetryOperation::Read);
     }
 
     private function readFromServer(NodeId $nodeId, int $attributeId): DataValue
@@ -319,7 +320,7 @@ class ReadWriteModule extends ServiceModule
             $this->kernel->dispatch(fn () => new NodeValueRead($this->client, $nodeId, $attributeId, $dataValue));
 
             return $dataValue;
-        });
+        }, RetryOperation::Read);
 
         return $this->applyEnumMapping($nodeId, $dataValue);
     }
@@ -398,7 +399,7 @@ class ReadWriteModule extends ServiceModule
                 $this->kernel->log()->debug('WriteMulti batch response: {count} result(s)', $this->kernel->logContext(['count' => count($batchResult)]));
 
                 return $batchResult;
-            });
+            }, RetryOperation::Write);
             array_push($results, ...$batchResults);
         }
 

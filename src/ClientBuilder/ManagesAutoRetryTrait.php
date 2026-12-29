@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PhpOpcua\Client\ClientBuilder;
 
+use InvalidArgumentException;
+use PhpOpcua\Client\Kernel\RetryOperation;
 use PhpOpcua\Client\Types\SessionState;
 
 /**
@@ -12,6 +14,9 @@ use PhpOpcua\Client\Types\SessionState;
 trait ManagesAutoRetryTrait
 {
     private ?int $autoRetry = null;
+
+    /** @var array<string, int> */
+    private array $operationRetries = [];
 
     private bool $recreateExpiredSession = true;
 
@@ -42,6 +47,36 @@ trait ManagesAutoRetryTrait
     public function getAutoRetry(): int
     {
         return $this->autoRetry ?? 0;
+    }
+
+    /**
+     * Override the retry limit of {@see self::setAutoRetry()} for single operations.
+     *
+     * Each call replaces the previous overrides. Expired sessions are still recreated:
+     * the server rejects those requests without executing them.
+     *
+     * @param ?int $read Limit for read and readMulti; null uses the global limit.
+     * @param ?int $write Limit for write and writeMulti; null uses the global limit.
+     * @param ?int $call Limit for method calls, file transfers included; null uses the global limit.
+     * @return self
+     *
+     * @throws InvalidArgumentException If a limit is negative.
+     */
+    public function setOperationRetries(?int $read = null, ?int $write = null, ?int $call = null): self
+    {
+        $limits = array_filter([
+            RetryOperation::Read->value => $read,
+            RetryOperation::Write->value => $write,
+            RetryOperation::Call->value => $call,
+        ], fn (?int $limit): bool => $limit !== null);
+
+        if ($limits !== [] && min($limits) < 0) {
+            throw new InvalidArgumentException('Operation retry limits must be non-negative.');
+        }
+
+        $this->operationRetries = $limits;
+
+        return $this;
     }
 
     /**

@@ -221,6 +221,21 @@ interface ClientBuilderInterface
     public function getAutoRetry(): int;
 
     /**
+     * Override the retry limit of {@see self::setAutoRetry()} for single operations.
+     *
+     * Each call replaces the previous overrides. Expired sessions are still recreated:
+     * the server rejects those requests without executing them.
+     *
+     * @param ?int $read Limit for read and readMulti; null uses the global limit.
+     * @param ?int $write Limit for write and writeMulti; null uses the global limit.
+     * @param ?int $call Limit for method calls, file transfers included; null uses the global limit.
+     * @return self
+     *
+     * @throws \InvalidArgumentException If a limit is negative.
+     */
+    public function setOperationRetries(?int $read = null, ?int $write = null, ?int $call = null): self;
+
+    /**
      * Recreate the session and repeat the call once when the server reports the session as no longer valid.
      *
      * @param bool $enabled

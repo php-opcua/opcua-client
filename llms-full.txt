@@ -170,6 +170,7 @@ $client->reconnect();          // re-establishes using last URL
 ```php
 $builder = ClientBuilder::create();
 $builder->setAutoRetry(3); // retry up to 3 times on connection failure
+$builder->setOperationRetries(write: 0, call: 0); // never repeat writes and method calls when the response is lost; null = setAutoRetry()
 ```
 
 ### Reconnection & Data Recovery

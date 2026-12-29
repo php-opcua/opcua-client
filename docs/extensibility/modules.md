@@ -144,7 +144,7 @@ concrete:
 
 | Capability                                  | Method                                |
 | ------------------------------------------- | ------------------------------------- |
-| Wrap a call with auto-retry                 | `executeWithRetry(Closure)`           |
+| Wrap a call with auto-retry                 | `executeWithRetry(Closure, ?RetryOperation)` |
 | Ensure the channel is up                    | `ensureConnected()`                   |
 | Send raw bytes                              | `send(string)` / `receive()`          |
 | Allocate a request ID                       | `nextRequestId()`                     |
@@ -158,6 +158,10 @@ concrete:
 | Get the cache codec                         | `getCacheCodec()`                     |
 | Get configuration values                    | `getTimeout()`, `getAutoRetry()`, `getEffectiveReadBatchSize()`, … |
 | Get the extension-object repository         | `getExtensionObjectRepository()`      |
+
+Pass `RetryOperation::Read`, `Write` or `Call` to `executeWithRetry()` to
+apply the matching [`setOperationRetries()`](../connection/timeouts-and-retry.md#limits-per-operation)
+limit. Without it the global `setAutoRetry()` limit applies.
 
 The kernel is **implemented directly by `Client`** through its
 `Manages*Traits`. There is no separate concrete kernel class — the
