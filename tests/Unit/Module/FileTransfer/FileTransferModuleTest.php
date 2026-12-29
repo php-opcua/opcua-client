@@ -114,7 +114,7 @@ class FtFakeKernel implements ClientKernelInterface
         $this->events[] = $event instanceof Closure ? $event() : $event;
     }
 
-    public function executeWithRetry(Closure $operation): mixed
+    public function executeWithRetry(Closure $operation, ?PhpOpcua\Client\Kernel\RetryOperation $type = null): mixed
     {
         return $operation();
     }

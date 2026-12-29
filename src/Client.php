@@ -20,7 +20,6 @@ use PhpOpcua\Client\Exception\ModuleConflictException;
 use PhpOpcua\Client\Exception\ProtocolException;
 use PhpOpcua\Client\Exception\ServiceException;
 use PhpOpcua\Client\Kernel\ClientKernelInterface;
-use PhpOpcua\Client\Kernel\OperationRetryKernelInterface;
 use PhpOpcua\Client\Module\Browse\BrowseResultSet;
 use PhpOpcua\Client\Module\ModuleRegistry;
 use PhpOpcua\Client\Module\NodeManagement\AddNodesResult;
@@ -70,7 +69,7 @@ use Psr\SimpleCache\CacheInterface;
  * @see ClientKernelInterface
  * @see ClientBuilder
  */
-class Client implements OpcUaClientInterface, OperationRetryKernelInterface, Module\ModuleHostInterface
+class Client implements OpcUaClientInterface, ClientKernelInterface, Module\ModuleHostInterface
 {
     use ManagesEventDispatchTrait;
     use ManagesCacheRuntimeTrait;
@@ -171,7 +170,7 @@ class Client implements OpcUaClientInterface, OperationRetryKernelInterface, Mod
 
     private ?int $autoRetry;
 
-    /** @var array{read?: ?int, write?: ?int, call?: ?int} */
+    /** @var array<string, int> */
     private array $operationRetries = [];
 
     private ?int $batchSize;
@@ -239,7 +238,7 @@ class Client implements OpcUaClientInterface, OperationRetryKernelInterface, Mod
      * @param bool $renewSecurityToken Renew the secure channel security token at 75% of its lifetime.
      * @param bool $reactivateSession Reactivate the current session on the new secure channel when reconnecting.
      * @param ?SessionState $resumeSession Session to reactivate instead of creating a new one.
-     * @param array{read?: ?int, write?: ?int, call?: ?int} $operationRetries
+     * @param array<string, int> $operationRetries Retry limits by {@see Kernel\RetryOperation} value, overriding $autoRetry.
      *
      * @throws Exception\ConfigurationException If the endpoint URL is invalid.
      * @throws ConnectionException If the TCP connection or handshake fails.

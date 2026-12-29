@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace PhpOpcua\Client\Module\ReadWrite;
 
-use Closure;
 use PhpOpcua\Client\Builder\ReadMultiBuilder;
 use PhpOpcua\Client\Builder\WriteMultiBuilder;
 use PhpOpcua\Client\Event\NodeValueRead;
@@ -14,7 +13,7 @@ use PhpOpcua\Client\Event\WriteTypeDetected;
 use PhpOpcua\Client\Event\WriteTypeDetecting;
 use PhpOpcua\Client\Exception\ConnectionException;
 use PhpOpcua\Client\Exception\WriteTypeDetectionException;
-use PhpOpcua\Client\Kernel\OperationRetryKernelInterface;
+use PhpOpcua\Client\Kernel\RetryOperation;
 use PhpOpcua\Client\Module\ServiceModule;
 use PhpOpcua\Client\Protocol\SessionService;
 use PhpOpcua\Client\Types\AttributeId;
@@ -37,21 +36,6 @@ class ReadWriteModule extends ServiceModule
     private ?WriteService $writeService = null;
 
     private ?CallService $callService = null;
-
-    /**
-     * @template T
-     * @param 'read'|'write'|'call' $service
-     * @param Closure(): T $operation
-     * @return T
-     */
-    private function executeWithRetry(string $service, Closure $operation): mixed
-    {
-        if ($this->kernel instanceof OperationRetryKernelInterface) {
-            return $this->kernel->executeWithOperationRetry($service, $operation);
-        }
-
-        return $this->kernel->executeWithRetry($operation);
-    }
 
     public function register(): void
     {
@@ -161,7 +145,7 @@ class ReadWriteModule extends ServiceModule
         $nodeId = $this->kernel->resolveNodeId($nodeId);
         $type = $this->resolveWriteType($nodeId, $type);
 
-        return $this->executeWithRetry('write', function () use ($nodeId, $value, $type) {
+        return $this->kernel->executeWithRetry(function () use ($nodeId, $value, $type) {
             $this->kernel->ensureConnected();
 
             $variant = new Variant($type, $value);
@@ -193,7 +177,7 @@ class ReadWriteModule extends ServiceModule
             }
 
             return $statusCode;
-        });
+        }, RetryOperation::Write);
     }
 
     /**
@@ -220,7 +204,7 @@ class ReadWriteModule extends ServiceModule
             return $this->writeMultiBatched($writeItems, $batchSize);
         }
 
-        return $this->executeWithRetry('write', function () use ($writeItems) {
+        return $this->kernel->executeWithRetry(function () use ($writeItems) {
             $this->kernel->ensureConnected();
 
             $writeItems = $this->prepareWriteItems($writeItems);
@@ -238,7 +222,7 @@ class ReadWriteModule extends ServiceModule
             $this->kernel->log()->debug('WriteMulti response: {count} result(s)', $this->kernel->logContext(['count' => count($results)]));
 
             return $results;
-        });
+        }, RetryOperation::Write);
     }
 
     /**
@@ -252,7 +236,7 @@ class ReadWriteModule extends ServiceModule
         $objectId = $this->kernel->resolveNodeId($objectId);
         $methodId = $this->kernel->resolveNodeId($methodId);
 
-        return $this->executeWithRetry('call', function () use ($objectId, $methodId, $inputArguments) {
+        return $this->kernel->executeWithRetry(function () use ($objectId, $methodId, $inputArguments) {
             $this->kernel->ensureConnected();
 
             $requestId = $this->kernel->nextRequestId();
@@ -278,7 +262,7 @@ class ReadWriteModule extends ServiceModule
             $this->kernel->log()->debug('Call response: statusCode={status}', $this->kernel->logContext(['status' => $result->statusCode]));
 
             return $result;
-        });
+        }, RetryOperation::Call);
     }
 
     /**
@@ -290,7 +274,7 @@ class ReadWriteModule extends ServiceModule
      */
     public function readMultiRaw(array $items): array
     {
-        return $this->executeWithRetry('read', function () use ($items) {
+        return $this->kernel->executeWithRetry(function () use ($items) {
             $this->kernel->ensureConnected();
 
             $requestId = $this->kernel->nextRequestId();
@@ -306,12 +290,12 @@ class ReadWriteModule extends ServiceModule
             $this->kernel->log()->debug('ReadMulti response: {count} value(s)', $this->kernel->logContext(['count' => count($results)]));
 
             return $results;
-        });
+        }, RetryOperation::Read);
     }
 
     private function readFromServer(NodeId $nodeId, int $attributeId): DataValue
     {
-        $dataValue = $this->executeWithRetry('read', function () use ($nodeId, $attributeId) {
+        $dataValue = $this->kernel->executeWithRetry(function () use ($nodeId, $attributeId) {
             $this->kernel->ensureConnected();
 
             $requestId = $this->kernel->nextRequestId();
@@ -335,7 +319,7 @@ class ReadWriteModule extends ServiceModule
             $this->kernel->dispatch(fn () => new NodeValueRead($this->client, $nodeId, $attributeId, $dataValue));
 
             return $dataValue;
-        });
+        }, RetryOperation::Read);
 
         return $this->applyEnumMapping($nodeId, $dataValue);
     }
@@ -396,7 +380,7 @@ class ReadWriteModule extends ServiceModule
     {
         $results = [];
         foreach (array_chunk($items, $batchSize) as $batch) {
-            $batchResults = $this->executeWithRetry('write', function () use ($batch) {
+            $batchResults = $this->kernel->executeWithRetry(function () use ($batch) {
                 $this->kernel->ensureConnected();
 
                 $writeItems = $this->prepareWriteItems($batch);
@@ -414,7 +398,7 @@ class ReadWriteModule extends ServiceModule
                 $this->kernel->log()->debug('WriteMulti batch response: {count} result(s)', $this->kernel->logContext(['count' => count($batchResult)]));
 
                 return $batchResult;
-            });
+            }, RetryOperation::Write);
             array_push($results, ...$batchResults);
         }
 

@@ -18,6 +18,7 @@ use PhpOpcua\Client\Exception\ConnectionException;
 use PhpOpcua\Client\Exception\OpcUaException;
 use PhpOpcua\Client\Exception\ServiceException;
 use PhpOpcua\Client\Exception\UntrustedCertificateException;
+use PhpOpcua\Client\Kernel\RetryOperation;
 use PhpOpcua\Client\Security\CertificateManager;
 use PhpOpcua\Client\Security\SecurityMode;
 use PhpOpcua\Client\Security\SecurityPolicy;
@@ -176,31 +177,16 @@ trait ManagesConnectionTrait
      *
      * @template T
      * @param Closure(): T $operation The operation to execute.
+     * @param ?RetryOperation $type Operation with its own retry limit; null uses the global one.
      * @return T
      *
      * @throws ConnectionException If all retry attempts are exhausted.
      * @throws ServiceException If the operation fails with a service error that is not an expired session.
      */
-    public function executeWithRetry(Closure $operation): mixed
+    public function executeWithRetry(Closure $operation, ?RetryOperation $type = null): mixed
     {
-        return $this->runWithRetry($operation, null);
-    }
-
-    public function executeWithOperationRetry(string $service, Closure $operation): mixed
-    {
-        $limit = $this->operationRetries[$service] ?? null;
-
-        return $limit === null ? $this->executeWithRetry($operation) : $this->runWithRetry($operation, $limit);
-    }
-
-    /**
-     * @template T
-     * @param Closure(): T $operation
-     * @return T
-     */
-    private function runWithRetry(Closure $operation, ?int $limit): mixed
-    {
-        $maxRetries = $limit ?? $this->autoRetry ?? 0;
+        $operationLimit = $type === null ? null : ($this->operationRetries[$type->value] ?? null);
+        $maxRetries = $operationLimit ?? $this->autoRetry ?? 0;
         $sessionRecreated = false;
 
         for ($attempt = 0; ; $attempt++) {
@@ -225,8 +211,7 @@ trait ManagesConnectionTrait
                 ]));
                 $this->reconnect();
             } catch (ServiceException $e) {
-                if (($limit !== null && $attempt >= $limit)
-                    || ! $this->recreateExpiredSession
+                if (! $this->recreateExpiredSession
                     || $sessionRecreated
                     || $this->lastEndpointUrl === null
                     || ! in_array($e->getStatusCode(), [StatusCode::BadSessionIdInvalid, 0x80260000, 0x80270000], true)) {

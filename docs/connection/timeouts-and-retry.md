@@ -130,23 +130,42 @@ $value = $client->read('i=2261');   // up to 4 attempts total
 ```
 <!-- @endcode-block -->
 
-### Per-service retry limits
+### Limits per operation
 
-When a response is lost, the server may already have applied a write or
-executed a method. Use the concrete ClientBuilder to allow retries on
-reads while avoiding automatic replay of writes and calls.
+<!-- @method name="ClientBuilder::setOperationRetries(?int \$read = null, ?int \$write = null, ?int \$call = null): self" returns="self" visibility="public" -->
 
-    $builder->setOperationRetries(read: 3, write: 0, call: 0);
+When the connection drops before the response arrives, the server may
+already have applied the write or run the method. Repeating a read is
+harmless; repeating a command may execute it twice. Set separate limits
+to retry reads only:
 
-A limit counts retries per service request, including each batch separately.
-A positive limit includes session recreation in the same budget. An explicit
-zero disables both transport retries and session replay for that service.
-Omit a limit or pass null to inherit the existing global behavior, including
-the independent expired-session recovery setting. Each setter call replaces
-the previous overrides. Other modules keep their existing behavior.
+<!-- @code-block language="php" label="retry reads, never repeat commands" -->
+```php
+$client = ClientBuilder::create()
+    ->setAutoRetry(3)
+    ->setOperationRetries(write: 0, call: 0)
+    ->connect('opc.tcp://plc.local:4840');
+```
+<!-- @endcode-block -->
 
-After an ambiguous failure, check the device state before issuing a new
-command. This setting cannot guarantee exactly-once execution.
+| Limit   | Applies to                                          |
+| ------- | --------------------------------------------------- |
+| `read`  | `read()`, `readMulti()`                             |
+| `write` | `write()`, `writeMulti()`                           |
+| `call`  | `call()`, and the file transfer methods built on it |
+
+- An omitted or `null` limit uses `setAutoRetry()`. So does every other
+  operation: browse, history updates, node management, subscriptions.
+- Each batch of a `readMulti()` or `writeMulti()` has its own budget.
+- Each call to `setOperationRetries()` replaces the previous limits. A
+  negative limit throws `InvalidArgumentException`.
+- [Expired sessions](#expired-sessions) are still recreated with a limit
+  of `0`: the server rejects those requests without executing them.
+
+With a limit of `0`, a lost connection leaves the client in the `Broken`
+state: check the device, then call `reconnect()` before sending the next
+command. The limits avoid automatic repeats, they do not guarantee that a
+command runs exactly once.
 
 ### What counts as recoverable
 

@@ -56,5 +56,6 @@ describe('Auto-retry configuration', function () {
         $reflection = new ReflectionClass(ClientBuilderInterface::class);
         expect($reflection->hasMethod('setAutoRetry'))->toBeTrue();
         expect($reflection->hasMethod('getAutoRetry'))->toBeTrue();
+        expect($reflection->hasMethod('setOperationRetries'))->toBeTrue();
     });
 });

@@ -141,9 +141,12 @@ $builder->setTrustPolicy(TrustPolicy::Fingerprint);             // pin SHA-256 t
 
 ```php
 $builder->setAutoRetry(3);               // max automatic reconnection retries on connection loss; 0 disables. Default 0.
+$builder->setOperationRetries(write: 0, call: 0); // per-operation override (read, write, call); null = setAutoRetry()
 ```
 
 Every service call (`read`, `write`, `browse`, …) is wrapped in `kernel->executeWithRetry()`. On socket-level errors (connection reset, broken pipe, timeout) the client reconnects + replays the request. `ConnectionState` cycles `Connected → Broken → Connected`. `RetryAttempt` event dispatched on each retry.
+
+A replayed write or method call may execute twice if only the response was lost: use `setOperationRetries(write: 0, call: 0)` to retry reads only. Expired sessions are still recreated, because the server rejects those requests without executing them.
 
 `Client::reconnect()` is available for explicit recovery.
 

@@ -5,7 +5,8 @@
 ### Added
 
 - PHP 8.6 in the unit and integration test matrices.
-- Configure independent retry limits for Read, Write and Call with ClientBuilder::setOperationRetries().
+- `ClientBuilder::setOperationRetries(read, write, call)` overrides `setAutoRetry()` for reads, writes and method calls. With `write: 0, call: 0` a command whose response was lost is not sent again.
+- `ClientKernelInterface::executeWithRetry()` accepts an optional `Kernel\RetryOperation`, and `ClientBuilderInterface` declares `setOperationRetries()`. Additive for callers; third-party implementations of the two interfaces must add them.
 
 ### Fixed
 

@@ -22,11 +22,14 @@ use Psr\SimpleCache\CacheInterface;
 interface ClientKernelInterface
 {
     /**
+     * Run an operation, reconnecting and repeating it when the connection is lost.
+     *
      * @template T
      * @param Closure(): T $operation
+     * @param ?RetryOperation $type Operation with its own retry limit; null uses the global one.
      * @return T
      */
-    public function executeWithRetry(Closure $operation): mixed;
+    public function executeWithRetry(Closure $operation, ?RetryOperation $type = null): mixed;
 
     public function ensureConnected(): void;
 
