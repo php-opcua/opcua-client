@@ -38,7 +38,7 @@ accepts. The client picks one before opening the channel.
 | `Basic256` <sup>†</sup>      | RSA-OAEP            | AES-256-CBC| SHA-1       | **Deprecated**. Legacy interop only      |
 | `Basic256Sha256`             | RSA-OAEP            | AES-256-CBC| SHA-256     | **Current default for new deployments**  |
 | `Aes128Sha256RsaOaep`        | RSA-OAEP            | AES-128-CBC| SHA-256     | Bandwidth-constrained links              |
-| `Aes256Sha256RsaPss`         | RSA-PSS             | AES-256-CBC| SHA-256     | Strongest RSA option in the spec         |
+| `Aes256Sha256RsaPss`         | RSA-PSS             | AES-256-CBC| SHA-256     | Strongest RSA option in the spec. Requires PHP 8.5 |
 
 <sup>†</sup> The OPC Foundation marks `Basic128Rsa15` and `Basic256` as
 deprecated. SHA-1 is broken against collision attacks; RSA-1.5 has

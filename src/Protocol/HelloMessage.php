@@ -14,6 +14,8 @@ class HelloMessage
 {
     public const DEFAULT_BUFFER_SIZE = 65535;
 
+    public const DEFAULT_MAX_MESSAGE_SIZE = 16 * 1024 * 1024;
+
     /**
      * @param int $protocolVersion
      * @param int $receiveBufferSize

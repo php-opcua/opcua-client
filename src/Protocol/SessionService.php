@@ -11,9 +11,11 @@ use PhpOpcua\Client\Exception\SecurityException;
 use PhpOpcua\Client\Exception\ServiceException;
 use PhpOpcua\Client\Security\MessageSecurity;
 use PhpOpcua\Client\Security\SecureChannel;
+use PhpOpcua\Client\Security\SecurityMode;
 use PhpOpcua\Client\Security\SecurityPolicy;
 use PhpOpcua\Client\Types\LocalizedText;
 use PhpOpcua\Client\Types\NodeId;
+use SensitiveParameter;
 
 class SessionService
 {
@@ -221,6 +223,7 @@ class SessionService
         int $requestId,
         NodeId $authenticationToken,
         ?string $username = null,
+        #[SensitiveParameter]
         ?string $password = null,
         ?string $userCertDer = null,
         ?OpenSSLAsymmetricKey $userPrivateKey = null,
@@ -699,6 +702,7 @@ class SessionService
         int $requestId,
         NodeId $authenticationToken,
         ?string $username,
+        #[SensitiveParameter]
         ?string $password,
         ?string $userCertDer,
         ?OpenSSLAsymmetricKey $userPrivateKey,
@@ -830,6 +834,7 @@ class SessionService
     private function writeIdentityToken(
         BinaryEncoder $encoder,
         ?string $username,
+        #[SensitiveParameter]
         ?string $password,
         ?string $userCertDer,
         ?string $serverNonce,
@@ -867,6 +872,7 @@ class SessionService
     private function writeUsernameIdentityToken(
         BinaryEncoder $encoder,
         string $username,
+        #[SensitiveParameter]
         string $password,
         ?string $serverNonce,
     ): void {
@@ -881,11 +887,13 @@ class SessionService
         $serverCertDer = $this->resolveUserTokenServerCertDer();
         $messageSecurity = $this->resolveUserTokenMessageSecurity();
 
-        if ($effectivePolicy !== SecurityPolicy::None
-            && $serverNonce !== null
-            && $serverCertDer !== null
-            && $messageSecurity !== null
-        ) {
+        if ($effectivePolicy !== SecurityPolicy::None) {
+            if ($serverNonce === null || $serverCertDer === null || $messageSecurity === null) {
+                throw new SecurityException(
+                    "The password must be encrypted with {$effectivePolicy->name}, but the server did not provide its certificate or nonce",
+                );
+            }
+
             $passwordBytes = $password;
             $nonceBytes = $serverNonce;
 
@@ -918,7 +926,7 @@ class SessionService
      * @param SecurityPolicy $policy
      * @return string Complete EccEncryptedSecret blob for the Password ByteString field.
      */
-    private function buildEccEncryptedSecret(string $password, string $receiverNonce, SecurityPolicy $policy): string
+    private function buildEccEncryptedSecret(#[SensitiveParameter] string $password, string $receiverNonce, SecurityPolicy $policy): string
     {
         $secureChannel = $this->requireSecureChannel();
         $ms = $secureChannel->getMessageSecurity();
@@ -1043,6 +1051,10 @@ class SessionService
         $messageSecurity = $this->secureChannel->getMessageSecurity();
         $signature = $messageSecurity->asymmetricSign($dataToSign, $userPrivateKey, $policy);
 
+        if ($policy->isEcc()) {
+            $signature = $messageSecurity->ecdsaDerToRaw($signature, intdiv($policy->getEphemeralKeyLength(), 2));
+        }
+
         $encoder->writeString($policy->getAsymmetricSignatureUri());
         $encoder->writeByteString($signature);
     }
@@ -1145,11 +1157,19 @@ class SessionService
     }
 
     /**
+     * Resolve the policy that encrypts the password.
+     *
+     * The token policy comes from discovery, which is not authenticated: it must not be able to make the
+     * client send a readable password when encryption was requested.
+     *
      * @return SecurityPolicy
+     * @throws SecurityException If the password would be readable on the network against the configured security.
      */
     private function resolveUserTokenEncryptionPolicy(): SecurityPolicy
     {
-        $channelPolicy = $this->secureChannel?->getPolicy() ?? SecurityPolicy::None;
+        $channelPolicy = $this->secureChannel !== null && $this->secureChannel->isSecurityActive()
+            ? $this->secureChannel->getPolicy()
+            : SecurityPolicy::None;
 
         if ($this->usernameTokenSecurityPolicyUri === null
             || $this->usernameTokenSecurityPolicyUri === ''
@@ -1157,7 +1177,25 @@ class SessionService
             return $channelPolicy;
         }
 
-        return SecurityPolicy::tryFrom($this->usernameTokenSecurityPolicyUri) ?? $channelPolicy;
+        $tokenPolicy = SecurityPolicy::tryFrom($this->usernameTokenSecurityPolicyUri) ?? $channelPolicy;
+
+        if ($tokenPolicy !== SecurityPolicy::None) {
+            return $tokenPolicy;
+        }
+
+        if ($this->usernameTokenSecurityPolicyUri !== SecurityPolicy::None->value) {
+            throw new SecurityException(
+                "Refusing to send the password in clear text: unsupported user token policy {$this->usernameTokenSecurityPolicyUri}",
+            );
+        }
+
+        if ($channelPolicy !== SecurityPolicy::None && $this->secureChannel?->getMode() !== SecurityMode::SignAndEncrypt) {
+            throw new SecurityException(
+                'Refusing to send the password in clear text: the server asks for an unencrypted password on a channel that is only signed',
+            );
+        }
+
+        return SecurityPolicy::None;
     }
 
     /**

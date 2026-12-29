@@ -79,7 +79,7 @@ class FtFakeClient extends PhpOpcua\Client\Testing\MockClient
 }
 
 /**
- * Concrete fake kernel — implements all 33 methods of ClientKernelInterface
+ * Concrete fake kernel — implements every method of ClientKernelInterface
  * with default stubs, overriding only resolveNodeId (passthrough) and
  * dispatch (record into $events).
  */
@@ -238,6 +238,16 @@ class FtFakeKernel implements ClientKernelInterface
     public function getServerMaxNodesPerWrite(): ?int
     {
         return null;
+    }
+
+    public function getMaxPages(): int
+    {
+        return 0;
+    }
+
+    public function getMaxEmptyPages(): int
+    {
+        return 0;
     }
 
     public function getDefaultBrowseMaxDepth(): int

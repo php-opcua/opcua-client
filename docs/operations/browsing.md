@@ -86,6 +86,11 @@ Behind the scenes the client issues `Browse`, then `BrowseNext` on the
 continuation point repeatedly until the server returns no further
 items. Each follow-up call respects the same `$useCache` flag.
 
+It throws a `ProtocolException` when the server returns 100 empty pages in
+a row or more than 10,000 pages, so a faulty server cannot keep it running
+forever. The history reads have the same limits. Change them with
+`setMaxPages()` on the builder.
+
 ## browseRecursive()
 
 For tree walks, `browseRecursive()` traverses children-of-children up

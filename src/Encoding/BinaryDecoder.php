@@ -399,7 +399,13 @@ class BinaryDecoder
             if ($codec !== null) {
                 $bodyLength = $this->readInt32();
                 $bodyStart = $this->offset;
-                $decoded = $codec->decode($this);
+                $this->enterNesting();
+
+                try {
+                    $decoded = $codec->decode($this);
+                } finally {
+                    $this->leaveNesting();
+                }
                 $consumed = $this->offset - $bodyStart;
                 if ($consumed > $bodyLength) {
                     throw new EncodingException(
@@ -554,7 +560,13 @@ class BinaryDecoder
             $this->readUInt32();
         }
         if ($mask & 0x20) {
-            $this->skipDiagnosticInfo();
+            $this->enterNesting();
+
+            try {
+                $this->skipDiagnosticInfo();
+            } finally {
+                $this->leaveNesting();
+            }
         }
     }
 

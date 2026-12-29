@@ -46,7 +46,7 @@ try {
 | `Basic256` | `...#Basic256` | RSA | Deprecated. |
 | `Basic256Sha256` | `...#Basic256Sha256` | RSA | The default modern choice. |
 | `Aes128Sha256RsaOaep` | `...#Aes128_Sha256_RsaOaep` | RSA | |
-| `Aes256Sha256RsaPss` | `...#Aes256_Sha256_RsaPss` | RSA | Strongest RSA. |
+| `Aes256Sha256RsaPss` | `...#Aes256_Sha256_RsaPss` | RSA | Strongest RSA. Requires PHP 8.5. |
 | `EccNistP256` | `...#ECC_nistP256` | ECC | NIST P-256 curve. |
 | `EccNistP384` | `...#ECC_nistP384` | ECC | NIST P-384 curve. |
 | `EccBrainpoolP256r1` | `...#ECC_brainpoolP256r1` | ECC | Brainpool P-256r1. |
@@ -127,7 +127,7 @@ use PhpOpcua\Client\TrustStore\TrustPolicy;
 $builder->setTrustStore(new FileTrustStore('/var/lib/myapp/opcua-trust'));
 $builder->setTrustPolicy(TrustPolicy::Fingerprint);             // pin SHA-256 thumbprint
 // or TrustPolicy::FingerprintAndExpiry                          // also enforce notAfter
-// or TrustPolicy::Full                                          // walk the CA chain
+// or TrustPolicy::Full                                          // also require the CA signature; needs the CA in setClientCertificate()
 ```
 
 - **First connection** (TOFU — Trust On First Use): cert is stored, future connections require an exact match.
@@ -147,6 +147,8 @@ $builder->setOperationRetries(write: 0, call: 0); // per-operation override (rea
 Every service call (`read`, `write`, `browse`, …) is wrapped in `kernel->executeWithRetry()`. On socket-level errors (connection reset, broken pipe, timeout) the client reconnects + replays the request. `ConnectionState` cycles `Connected → Broken → Connected`. `RetryAttempt` event dispatched on each retry.
 
 A replayed write or method call may execute twice if only the response was lost: use `setOperationRetries(write: 0, call: 0)` to retry reads only. Expired sessions are still recreated, because the server rejects those requests without executing them.
+
+`$builder->setMaxMessageSize($bytes)` limits the size of a response (default 16 MiB, 0 = unlimited). `$builder->setMaxPages($pages, $emptyPages)` limits the result pages followed by `browseAll()` and history reads (default 10000 and 100).
 
 `Client::reconnect()` is available for explicit recovery.
 

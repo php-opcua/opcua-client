@@ -45,6 +45,14 @@ $client = ClientBuilder::create()
 ```
 <!-- @endcode-block -->
 
+### Maximum response size
+
+`setMaxMessageSize()` limits the size of a response, in bytes. The
+default is 16 MiB; `0` removes the limit. It is announced to the server
+and enforced by the client: a larger response closes the connection and
+throws a `ProtocolException`. Raise it, together with PHP's
+`memory_limit`, if you read very large values.
+
 ### Picking a value
 
 - **`5.0` (default)** is appropriate for LAN-attached servers in good

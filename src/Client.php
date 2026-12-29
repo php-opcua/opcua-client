@@ -29,6 +29,7 @@ use PhpOpcua\Client\Module\Subscription\MonitoredItemResult;
 use PhpOpcua\Client\Module\Subscription\PublishResult;
 use PhpOpcua\Client\Module\Subscription\SubscriptionResult;
 use PhpOpcua\Client\Module\TranslateBrowsePath\BrowsePathResult;
+use PhpOpcua\Client\Protocol\HelloMessage;
 use PhpOpcua\Client\Protocol\MessageHeader;
 use PhpOpcua\Client\Protocol\SessionService;
 use PhpOpcua\Client\Repository\ExtensionObjectRepository;
@@ -55,6 +56,7 @@ use PhpOpcua\Client\Types\Variant;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
 use Psr\SimpleCache\CacheInterface;
+use SensitiveParameter;
 
 /**
  * Connected OPC UA client providing browsing, reading, writing, subscriptions, and history access.
@@ -85,6 +87,8 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
     private ?SessionService $session = null;
 
     private ?NodeId $authenticationToken = null;
+
+    private ?string $sessionId = null;
 
     private int $secureChannelId = 0;
 
@@ -173,6 +177,12 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
     /** @var array<string, int> */
     private array $operationRetries = [];
 
+    private int $maxMessageSize = HelloMessage::DEFAULT_MAX_MESSAGE_SIZE;
+
+    private int $maxPages = Module\ContinuationLimit::MAX_PAGES;
+
+    private int $maxEmptyPages = Module\ContinuationLimit::MAX_EMPTY_PAGES;
+
     private ?int $batchSize;
 
     private ?int $serverMaxNodesPerRead = null;
@@ -239,6 +249,9 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
      * @param bool $reactivateSession Reactivate the current session on the new secure channel when reconnecting.
      * @param ?SessionState $resumeSession Session to reactivate instead of creating a new one.
      * @param array<string, int> $operationRetries Retry limits by {@see Kernel\RetryOperation} value, overriding $autoRetry.
+     * @param int $maxMessageSize Largest response accepted, in bytes. 0 means no limit.
+     * @param int $maxPages Result pages followed by browseAll() and history reads. 0 means no limit.
+     * @param int $maxEmptyPages Empty pages in a row accepted while following them. 0 means no limit.
      *
      * @throws Exception\ConfigurationException If the endpoint URL is invalid.
      * @throws ConnectionException If the TCP connection or handshake fails.
@@ -252,6 +265,7 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
         ?string $clientKeyPath,
         ?string $caCertPath,
         ?string $username,
+        #[SensitiveParameter]
         ?string $password,
         ?string $userCertPath,
         ?string $userKeyPath,
@@ -281,6 +295,9 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
         bool $reactivateSession = true,
         ?SessionState $resumeSession = null,
         array $operationRetries = [],
+        int $maxMessageSize = HelloMessage::DEFAULT_MAX_MESSAGE_SIZE,
+        int $maxPages = Module\ContinuationLimit::MAX_PAGES,
+        int $maxEmptyPages = Module\ContinuationLimit::MAX_EMPTY_PAGES,
     ) {
         $this->securityPolicy = $securityPolicy;
         $this->securityMode = $securityMode;
@@ -303,6 +320,9 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
         $this->timeout = $timeout;
         $this->autoRetry = $autoRetry;
         $this->operationRetries = $operationRetries;
+        $this->maxMessageSize = $maxMessageSize;
+        $this->maxPages = $maxPages;
+        $this->maxEmptyPages = $maxEmptyPages;
         $this->batchSize = $batchSize;
         $this->defaultBrowseMaxDepth = $defaultBrowseMaxDepth;
         $this->autoDetectWriteType = $autoDetectWriteType;
@@ -461,7 +481,7 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
      * @return string The decoded response body.
      *
      * @throws ServiceException If the server returned an ERR message or aborted the message.
-     * @throws ProtocolException If a chunk is truncated or belongs to a different request.
+     * @throws ProtocolException If a chunk is truncated or belongs to a different request, or the message is too large.
      */
     public function unwrapResponse(string $response): string
     {
@@ -487,6 +507,11 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
                 if ($chunkType === 'A') {
                     $abortBody = $chunkBody;
                 } else {
+                    if ($this->maxMessageSize > 0 && strlen($body) + strlen($chunkBody) - 12 > $this->maxMessageSize) {
+                        $this->connectionState = ConnectionState::Broken;
+                        $this->transport->close();
+                        throw new ProtocolException("Response larger than the maximum message size of {$this->maxMessageSize} bytes");
+                    }
                     $body .= substr($chunkBody, 12);
                 }
             }
@@ -502,10 +527,7 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
             }
 
             if ($abortBody !== null) {
-                $decoder = $this->createDecoder(substr($abortBody, 12));
-                $errorCode = $decoder->readUInt32();
-                $reason = $decoder->readString() ?? 'Unknown error';
-                throw new ServiceException(sprintf('Server aborted the message 0x%08X: %s', $errorCode, $reason), $errorCode);
+                throw $this->abortException($abortBody);
             }
 
             return $body;
@@ -520,19 +542,46 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
      */
     private function unwrapChunk(string $chunk): string
     {
-        if (str_starts_with($chunk, 'ERR')) {
-            $decoder = $this->createDecoder($chunk);
-            MessageHeader::decode($decoder);
-            $errorCode = $decoder->readUInt32();
-            $reason = $decoder->readString() ?? 'Unknown error';
-            throw new ServiceException(sprintf('Server error 0x%08X: %s', $errorCode, $reason), $errorCode);
-        }
+        $this->assertNotErrorMessage($chunk);
 
         if ($this->secureChannel !== null && $this->secureChannel->isSecurityActive()) {
             return $this->secureChannel->processMessage($chunk);
         }
 
         return substr($chunk, MessageHeader::HEADER_SIZE + 4);
+    }
+
+    /**
+     * @param string $chunk
+     * @return void
+     *
+     * @throws ServiceException If the chunk is an ERR message.
+     */
+    private function assertNotErrorMessage(string $chunk): void
+    {
+        if (! str_starts_with($chunk, 'ERR')) {
+            return;
+        }
+
+        $decoder = $this->createDecoder($chunk);
+        MessageHeader::decode($decoder);
+        $errorCode = $decoder->readUInt32();
+        $reason = $decoder->readString() ?? 'Unknown error';
+
+        throw new ServiceException(sprintf('Server error 0x%08X: %s', $errorCode, $reason), $errorCode);
+    }
+
+    /**
+     * @param string $abortBody Body of the abort chunk, starting with the sequence header.
+     * @return ServiceException
+     */
+    private function abortException(string $abortBody): ServiceException
+    {
+        $decoder = $this->createDecoder(substr($abortBody, 12));
+        $errorCode = $decoder->readUInt32();
+        $reason = $decoder->readString() ?? 'Unknown error';
+
+        return new ServiceException(sprintf('Server aborted the message 0x%08X: %s', $errorCode, $reason), $errorCode);
     }
 
     /**
@@ -627,6 +676,9 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
     /**
      * Build a log context array with endpoint and session_id prepended.
      *
+     * The session_id is the public identifier of the session, not the authentication token. It is null
+     * for a session resumed from another client, because the server does not repeat it.
+     *
      * @param array<string, mixed> $context Additional context data.
      * @return array<string, mixed>
      */
@@ -634,7 +686,7 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
     {
         return array_merge([
             'endpoint' => $this->lastEndpointUrl,
-            'session_id' => $this->authenticationToken !== null ? (string) $this->authenticationToken : null,
+            'session_id' => $this->sessionId,
         ], $context);
     }
 
@@ -738,6 +790,26 @@ class Client implements OpcUaClientInterface, ClientKernelInterface, Module\Modu
     public function getDefaultBrowseMaxDepth(): int
     {
         return $this->defaultBrowseMaxDepth;
+    }
+
+    /**
+     * Get the number of result pages followed before giving up. 0 means no limit.
+     *
+     * @return int
+     */
+    public function getMaxPages(): int
+    {
+        return $this->maxPages;
+    }
+
+    /**
+     * Get the number of empty result pages in a row accepted before giving up. 0 means no limit.
+     *
+     * @return int
+     */
+    public function getMaxEmptyPages(): int
+    {
+        return $this->maxEmptyPages;
     }
 
     /**

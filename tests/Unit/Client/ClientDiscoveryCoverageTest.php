@@ -300,5 +300,5 @@ describe('discoverServerCertificate error paths', function () {
     });
 })
     // All tests in this describe use discRunServer() which relies on pcntl_fork(),
-    // a Unix-only extension not available on Windows.
-    ->skipOnWindows();
+    // from the pcntl extension, missing on Windows and in some containers.
+    ->skip(! function_exists('pcntl_fork'), 'Requires the pcntl extension');

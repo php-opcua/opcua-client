@@ -142,6 +142,7 @@ trait ManagesSecureChannelTrait
      */
     private function openSecureChannelWithSecurity(): void
     {
+        $this->warnAboutShortServerKey();
         [$clientCertDer, $clientPrivateKey] = $this->loadClientCertificateAndKey();
         $clientCertChainDer = $this->buildCertificateChain($clientCertDer);
 
@@ -186,6 +187,31 @@ trait ManagesSecureChannelTrait
 
         $this->initServices($this->session);
         $this->scheduleSecureChannelRenewal($result['revisedLifetime']);
+    }
+
+    /**
+     * Log a warning when the server key is shorter than the security policy requires.
+     *
+     * The connection goes on, because servers with such certificates are in use.
+     *
+     * @return void
+     */
+    private function warnAboutShortServerKey(): void
+    {
+        if ($this->serverCertDer === null) {
+            return;
+        }
+
+        $bits = (new CertificateManager())->getPublicKeyLength($this->serverCertDer) * 8;
+        $minimum = $this->securityPolicy->getMinAsymmetricKeyLength();
+
+        if ($bits < $minimum) {
+            $this->logger->warning('The server certificate has a {bits}-bit key, but {policy} requires at least {minimum} bits', $this->logContext([
+                'bits' => $bits,
+                'policy' => $this->securityPolicy->name,
+                'minimum' => $minimum,
+            ]));
+        }
     }
 
     /**

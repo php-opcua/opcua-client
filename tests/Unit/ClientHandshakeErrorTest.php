@@ -69,9 +69,9 @@ describe('Client handshake error handling', function () {
             pcntl_waitpid($pid, $status);
         }
     })
-        // pcntl_fork() is a Unix-only extension, not available on Windows.
+        // pcntl_fork() needs the pcntl extension, missing on Windows and in some containers.
         // This test spawns a child process to act as a mock OPC UA server.
-        ->skipOnWindows();
+        ->skip(! function_exists('pcntl_fork'), 'Requires the pcntl extension');
 
     it('throws ProtocolException when server sends unexpected message type during handshake', function () {
         [$server, $host, $port] = startMockServer(fn () => null);
@@ -101,9 +101,9 @@ describe('Client handshake error handling', function () {
             pcntl_waitpid($pid, $status);
         }
     })
-        // pcntl_fork() is a Unix-only extension, not available on Windows.
+        // pcntl_fork() needs the pcntl extension, missing on Windows and in some containers.
         // This test spawns a child process to act as a mock OPC UA server.
-        ->skipOnWindows();
+        ->skip(! function_exists('pcntl_fork'), 'Requires the pcntl extension');
 
     it('sets state to Broken when connect fails with ConnectionException', function () {
         $builder = new ClientBuilder();

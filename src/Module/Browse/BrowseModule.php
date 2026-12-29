@@ -7,6 +7,7 @@ namespace PhpOpcua\Client\Module\Browse;
 use PhpOpcua\Client\Encoding\BinaryDecoder;
 use PhpOpcua\Client\Event\NodeBrowsed;
 use PhpOpcua\Client\Exception\ConnectionException;
+use PhpOpcua\Client\Module\ContinuationLimit;
 use PhpOpcua\Client\Module\ServiceModule;
 use PhpOpcua\Client\Protocol\SessionService;
 use PhpOpcua\Client\Types\BrowseDirection;
@@ -120,7 +121,7 @@ class BrowseModule extends ServiceModule
     {
         $nodeId = $this->kernel->resolveNodeId($nodeId);
         $nodeClassMask = self::nodeClassesToMask($nodeClasses);
-        $paramsSuffix = sprintf('%d:%d:%d', $direction->value, $includeSubtypes ? 1 : 0, $nodeClassMask);
+        $paramsSuffix = self::browseCacheParams($direction, $referenceTypeId, $includeSubtypes, $nodeClassMask);
 
         $results = $this->kernel->cachedFetch(
             $this->kernel->buildCacheKey('browse', $nodeId, $paramsSuffix),
@@ -205,6 +206,7 @@ class BrowseModule extends ServiceModule
      * @throws \PhpOpcua\Client\Exception\InvalidNodeIdException If a string parameter cannot be parsed as a NodeId.
      * @throws ConnectionException If the connection is lost during the request.
      * @throws \PhpOpcua\Client\Exception\ServiceException If the server returns an error response.
+     * @throws \PhpOpcua\Client\Exception\ProtocolException If the server never ends the sequence of pages.
      */
     public function browseAll(
         NodeId|string $nodeId,
@@ -216,15 +218,17 @@ class BrowseModule extends ServiceModule
     ): array {
         $nodeId = $this->kernel->resolveNodeId($nodeId);
         $nodeClassMask = self::nodeClassesToMask($nodeClasses);
-        $paramsSuffix = sprintf('%d:%d:%d', $direction->value, $includeSubtypes ? 1 : 0, $nodeClassMask);
+        $paramsSuffix = self::browseCacheParams($direction, $referenceTypeId, $includeSubtypes, $nodeClassMask);
 
         return $this->kernel->cachedFetch(
             $this->kernel->buildCacheKey('browseAll', $nodeId, $paramsSuffix),
             function () use ($nodeId, $direction, $referenceTypeId, $includeSubtypes, $nodeClasses) {
                 $result = $this->browseWithContinuation($nodeId, $direction, $referenceTypeId, $includeSubtypes, $nodeClasses);
                 $allRefs = $result->references;
+                $limit = new ContinuationLimit($this->kernel->getMaxPages(), $this->kernel->getMaxEmptyPages());
 
                 while ($result->continuationPoint !== null) {
+                    $limit->addPage(count($result->references));
                     $result = $this->browseNext($result->continuationPoint);
                     array_push($allRefs, ...$result->references);
                 }
@@ -363,6 +367,20 @@ class BrowseModule extends ServiceModule
         }
 
         return $nodes;
+    }
+
+    /**
+     * @param BrowseDirection $direction
+     * @param ?NodeId $referenceTypeId
+     * @param bool $includeSubtypes
+     * @param int $nodeClassMask
+     * @return string
+     */
+    private static function browseCacheParams(BrowseDirection $direction, ?NodeId $referenceTypeId, bool $includeSubtypes, int $nodeClassMask): string
+    {
+        $params = sprintf('%d:%d:%d', $direction->value, $includeSubtypes ? 1 : 0, $nodeClassMask);
+
+        return $referenceTypeId === null ? $params : $params . ':' . $referenceTypeId;
     }
 
     /**

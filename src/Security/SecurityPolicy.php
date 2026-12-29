@@ -167,6 +167,14 @@ enum SecurityPolicy: string
     }
 
     /**
+     * @return bool True if this policy uses RSA-PSS signatures and OAEP-SHA256 encryption, available from PHP 8.5.
+     */
+    public function requiresPss(): bool
+    {
+        return $this === self::Aes256Sha256RsaPss;
+    }
+
+    /**
      * @return bool True if this policy uses Elliptic Curve Cryptography.
      */
     public function isEcc(): bool

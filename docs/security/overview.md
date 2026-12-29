@@ -83,7 +83,7 @@ $client = ClientBuilder::create()
     // Channel
     ->setSecurityPolicy(SecurityPolicy::Basic256Sha256)
     ->setSecurityMode(SecurityMode::SignAndEncrypt)
-    ->setClientCertificate('/etc/opcua/client.pem', '/etc/opcua/client.key')
+    ->setClientCertificate('/etc/opcua/client.pem', '/etc/opcua/client.key', '/etc/opcua/ca.pem')
 
     // Authentication
     ->setUserCredentials('integrations', getenv('OPCUA_PASSWORD'))
@@ -117,8 +117,8 @@ The full table lives in [Policies](./policies.md). At a glance:
 | --------------------------------- | ------------------------------------- | ------------------ |
 | Local dev, throwaway test         | `None`                                | `None`             |
 | Legacy server, integrity only     | `Basic256Sha256`                      | `Sign`             |
-| Default for new deployments       | `Basic256Sha256` or `Aes256Sha256RsaPss` | `SignAndEncrypt` |
-| Hardened RSA                      | `Aes256Sha256RsaPss`                  | `SignAndEncrypt`   |
+| Default for new deployments       | `Basic256Sha256` or `Aes256Sha256RsaPss` (PHP 8.5+) | `SignAndEncrypt` |
+| Hardened RSA                      | `Aes256Sha256RsaPss` (PHP 8.5+)       | `SignAndEncrypt`   |
 | Future, ECC-aware                 | `EccNistP256` / `EccNistP384`         | `SignAndEncrypt`   |
 
 The four ECC policies are implemented per 1.05.4 but are **experimental

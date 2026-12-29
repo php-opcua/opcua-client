@@ -63,7 +63,10 @@ trait ManagesConnectionTrait
         $this->dispatch(fn () => new ClientReconnecting($this, $endpointUrl));
         $this->logger->info('Reconnecting to {endpoint}', $this->logContext(['endpoint' => $endpointUrl]));
         $this->transport->close();
+        $sessionId = $state === null ? null : $this->sessionId;
         $this->resetConnectionState();
+        $this->sessionId = $sessionId;
+        $this->connectionState = ConnectionState::Broken;
         $this->pendingSessionState = $state;
 
         $this->performConnect($endpointUrl);
@@ -343,6 +346,7 @@ trait ManagesConnectionTrait
     private function resetConnectionState(): void
     {
         $this->session = null;
+        $this->sessionId = null;
         $this->authenticationToken = null;
         $this->secureChannelId = 0;
         $this->secureChannel = null;

@@ -148,7 +148,7 @@ store](../security/trust-store.md).
 | ---------------------- | -------------------- | ---------------------------------------------------- |
 | `Fingerprint`          | `fingerprint`        | SHA-256 fingerprint must be in the store. Validity window ignored. |
 | `FingerprintAndExpiry` | `fingerprint+expiry` | Fingerprint must be in the store **and** the cert must be within `notBefore`/`notAfter`. |
-| `Full`                 | `full`               | X.509 chain validation against a CA bundle in the store, including expiry. |
+| `Full`                 | `full`               | As above, **and** the cert must be signed by the CA given to `setClientCertificate()`. Refused when no CA is available. |
 
 <!-- @divider eyebrow="PerformUpdateType" -->
 Server-side semantics for a HistoryUpdate Data operation (Part 11

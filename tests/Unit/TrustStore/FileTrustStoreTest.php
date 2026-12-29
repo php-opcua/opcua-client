@@ -387,13 +387,34 @@ describe('FileTrustStore validation', function () {
         cleanupTrustStore($store);
     });
 
-    it('validates with Full policy without CA cert', function () {
+    it('trusts a pinned certificate signed by the CA with Full policy', function () {
+        $config = tempnam(sys_get_temp_dir(), 'opcua_');
+        file_put_contents($config, "[req]\ndistinguished_name = dn\n[dn]\n[ca]\nbasicConstraints = critical,CA:TRUE\n");
+        $options = ['config' => $config, 'digest_alg' => 'sha256', 'x509_extensions' => 'ca'];
+        $caKey = openssl_pkey_new(['config' => $config, 'private_key_bits' => 2048]);
+        $ca = openssl_csr_sign(openssl_csr_new(['CN' => 'CA'], $caKey, $options), null, $caKey, 10, $options);
+        $serverKey = openssl_pkey_new(['config' => $config, 'private_key_bits' => 2048]);
+        $server = openssl_csr_sign(openssl_csr_new(['CN' => 'server'], $serverKey, $options), $ca, $caKey, 10, ['config' => $config, 'digest_alg' => 'sha256']);
+        unlink($config);
+        openssl_x509_export($ca, $caPem);
+        openssl_x509_export($server, $serverPem);
+        $der = base64_decode(preg_replace('/-----[^-]+-----|\s/', '', $serverPem));
+        $store = createTempTrustStore();
+        $store->trust($der);
+
+        expect($store->validate($der, TrustPolicy::Full, $caPem)->trusted)->toBeTrue();
+
+        cleanupTrustStore($store);
+    });
+
+    it('rejects with Full policy when there is no CA cert to verify the chain', function () {
         $store = createTempTrustStore();
         $cert = generateTestCert();
         $store->trust($cert);
 
         $result = $store->validate($cert, TrustPolicy::Full);
-        expect($result->trusted)->toBeTrue();
+        expect($result->trusted)->toBeFalse();
+        expect($result->reason)->toContain('No CA certificate');
 
         cleanupTrustStore($store);
     });

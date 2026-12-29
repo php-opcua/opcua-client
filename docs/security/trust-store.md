@@ -57,7 +57,7 @@ The `TrustPolicy` enum has three cases. They differ in what counts as
 | ---------------------------- | --------------------------------------------------------- |
 | `TrustPolicy::Fingerprint`   | The server cert's SHA-256 fingerprint is in the store. Validity window is ignored. |
 | `TrustPolicy::FingerprintAndExpiry` | Fingerprint matches **and** the cert is currently inside its `notBefore`/`notAfter` window. |
-| `TrustPolicy::Full`          | Full X.509 chain validation against a CA stored in the trust store, including expiry. |
+| `TrustPolicy::Full`          | As above, **and** the certificate is signed by the CA passed as third argument of `setClientCertificate()`. Without a readable CA the connection is refused. |
 
 `null` (the default when `setTrustPolicy()` is never called) means
 "accept anything". The trust store is consulted only when both a store
@@ -68,8 +68,8 @@ and a policy are configured.
 - **Pinning + rotation discipline** → `Fingerprint` or
   `FingerprintAndExpiry`. The simplest model: list the server
   fingerprints you accept, rotate when they change.
-- **PKI in place** → `Full`. The CA validates the certificate chain
-  and expiry; the trust store holds the CA bundle, not the leaves.
+- **PKI in place** → `Full`. Adds the CA signature check to the pinned
+  fingerprint: the server certificate must still be in the trust store.
 - **No PKI, no time to maintain a fingerprint list** → TOFU + auto-
   accept. See below. Pragmatic, weaker than the other two.
 

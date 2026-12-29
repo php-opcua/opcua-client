@@ -7,6 +7,7 @@ namespace PhpOpcua\Client\Security;
 use OpenSSLAsymmetricKey;
 use PhpOpcua\Client\Exception\SecurityException;
 use PhpOpcua\Client\Exception\UnsupportedCurveException;
+use SensitiveParameter;
 
 /**
  * Low-level cryptographic operations for OPC UA message security.
@@ -42,7 +43,9 @@ class MessageSecurity
         $signature = '';
 
         self::ensureNotFalse(
-            openssl_sign($data, $signature, $privateKey, $algorithm),
+            $this->usesPss($policy)
+                ? openssl_sign($data, $signature, $privateKey, $algorithm, OPENSSL_PKCS1_PSS_PADDING) // @phpstan-ignore arguments.count (PHP 8.5 signature)
+                : openssl_sign($data, $signature, $privateKey, $algorithm),
             'Asymmetric signing failed',
         );
 
@@ -66,7 +69,9 @@ class MessageSecurity
         $pubKey = $this->certManager->getPublicKeyFromCert($derCert);
         $algorithm = $policy->getAsymmetricSignatureAlgorithm();
 
-        $result = openssl_verify($data, $signature, $pubKey, $algorithm);
+        $result = $this->usesPss($policy)
+            ? openssl_verify($data, $signature, $pubKey, $algorithm, OPENSSL_PKCS1_PSS_PADDING) // @phpstan-ignore arguments.count (PHP 8.5 signature)
+            : openssl_verify($data, $signature, $pubKey, $algorithm);
         self::ensureNotFalse($result !== -1 ? $result : false, 'Asymmetric verification failed');
 
         return $result === 1;
@@ -79,7 +84,7 @@ class MessageSecurity
      * @return string
      * @throws SecurityException
      */
-    public function asymmetricEncrypt(string $data, string $derCert, SecurityPolicy $policy): string
+    public function asymmetricEncrypt(#[SensitiveParameter] string $data, string $derCert, SecurityPolicy $policy): string
     {
         if ($policy === SecurityPolicy::None) {
             return $data;
@@ -101,7 +106,9 @@ class MessageSecurity
             $encryptedBlock = '';
 
             self::ensureNotFalse(
-                openssl_public_encrypt($block, $encryptedBlock, $pubKey, $padding),
+                $this->usesPss($policy)
+                    ? openssl_public_encrypt($block, $encryptedBlock, $pubKey, $padding, 'sha256') // @phpstan-ignore arguments.count (PHP 8.5 signature)
+                    : openssl_public_encrypt($block, $encryptedBlock, $pubKey, $padding),
                 'Asymmetric encryption failed',
             );
 
@@ -138,7 +145,9 @@ class MessageSecurity
             $decryptedBlock = '';
 
             self::ensureNotFalse(
-                openssl_private_decrypt($block, $decryptedBlock, $privateKey, $padding),
+                $this->usesPss($policy)
+                    ? openssl_private_decrypt($block, $decryptedBlock, $privateKey, $padding, 'sha256') // @phpstan-ignore arguments.count (PHP 8.5 signature)
+                    : openssl_private_decrypt($block, $decryptedBlock, $privateKey, $padding),
                 'Asymmetric decryption failed',
             );
 
@@ -147,6 +156,26 @@ class MessageSecurity
         }
 
         return $decrypted;
+    }
+
+    /**
+     * Whether the policy signs with RSA-PSS and encrypts with OAEP-SHA256.
+     *
+     * @param SecurityPolicy $policy
+     * @return bool
+     * @throws SecurityException If the running PHP version cannot do it.
+     */
+    private function usesPss(SecurityPolicy $policy): bool
+    {
+        if (! $policy->requiresPss()) {
+            return false;
+        }
+
+        if (PHP_VERSION_ID < 80500) {
+            throw new SecurityException("Security policy {$policy->name} requires PHP 8.5 or later (RSA-PSS and OAEP-SHA256)");
+        }
+
+        return true;
     }
 
     /**
@@ -192,7 +221,7 @@ class MessageSecurity
      * @return string
      * @throws SecurityException
      */
-    public function symmetricEncrypt(string $data, string $encryptingKey, string $iv, SecurityPolicy $policy): string
+    public function symmetricEncrypt(#[SensitiveParameter] string $data, string $encryptingKey, string $iv, SecurityPolicy $policy): string
     {
         if ($policy === SecurityPolicy::None) {
             return $data;

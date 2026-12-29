@@ -236,4 +236,4 @@ describe('discovery trigger covers all identity-token policyIds', function () {
         expect($ref->getValue($client))->toBe('UserName_ChannelPolicy');
     });
 })
-    ->skipOnWindows();
+    ->skip(! function_exists('pcntl_fork'), 'Requires the pcntl extension');

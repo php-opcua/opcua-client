@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use PhpOpcua\Client\Encoding\BinaryEncoder;
+use PhpOpcua\Client\Exception\SecurityException;
 use PhpOpcua\Client\Protocol\SessionService;
 use PhpOpcua\Client\Security\CertificateManager;
 use PhpOpcua\Client\Security\MessageSecurity;
@@ -118,5 +119,50 @@ describe('UserName password encryption respects UserTokenPolicy.SecurityPolicyUr
         expect(str_contains($tokenBytes, $this->password))->toBeFalse();
         expect(str_contains($tokenBytes, SecurityPolicy::Basic256Sha256->getAsymmetricEncryptionUri()))->toBeTrue();
         expect(str_contains($tokenBytes, SecurityPolicy::Basic128Rsa15->getAsymmetricEncryptionUri()))->toBeFalse();
+    });
+
+    it('refuses to send the password when the server leaves out what encrypts it', function (bool $withCert, bool $withNonce) {
+        $session = new SessionService(100, 200, null);
+        $session->setUserTokenPolicyIds('token', null, null, SecurityPolicy::Basic256Sha256->value);
+        $session->setUserTokenEncryptionContext(
+            $withCert ? $this->serverDer : null,
+            new MessageSecurity(new CertificateManager()),
+        );
+
+        callWriteUsernameIdentityToken($session, $this->username, $this->password, $withNonce ? $this->serverNonce : null);
+    })->with([
+        'no certificate' => [false, true],
+        'no nonce' => [true, false],
+    ])->throws(SecurityException::class, 'must be encrypted with Basic256Sha256');
+
+    it('refuses to send the password in clear text for an unsupported token policy', function () {
+        $session = new SessionService(100, 200, null);
+        $session->setUserTokenPolicyIds('token', null, null, 'http://example.com/UnknownPolicy');
+
+        callWriteUsernameIdentityToken($session, $this->username, $this->password, $this->serverNonce);
+    })->throws(SecurityException::class, 'unsupported user token policy');
+
+    it('refuses an unencrypted password on a channel that is only signed', function () {
+        $channel = new SecureChannel(SecurityPolicy::Basic256Sha256, SecurityMode::Sign, $this->serverDer, $this->serverKey, $this->serverDer);
+        $session = new SessionService(100, 200, $channel);
+        $session->setUserTokenPolicyIds('token', null, null, SecurityPolicy::None->value);
+
+        callWriteUsernameIdentityToken($session, $this->username, $this->password, $this->serverNonce);
+    })->throws(SecurityException::class, 'only signed');
+
+    it('lets the server ask for an unencrypted password inside an encrypted channel', function () {
+        $channel = new SecureChannel(SecurityPolicy::Basic256Sha256, SecurityMode::SignAndEncrypt, $this->serverDer, $this->serverKey, $this->serverDer);
+        $session = new SessionService(100, 200, $channel);
+        $session->setUserTokenPolicyIds('token', null, null, SecurityPolicy::None->value);
+
+        expect(callWriteUsernameIdentityToken($session, $this->username, $this->password, $this->serverNonce))->toContain($this->password);
+    });
+
+    it('encrypts under the channel policy when the token policy is unsupported', function () {
+        $channel = new SecureChannel(SecurityPolicy::Basic256Sha256, SecurityMode::Sign, $this->serverDer, $this->serverKey, $this->serverDer);
+        $session = new SessionService(100, 200, $channel);
+        $session->setUserTokenPolicyIds('token', null, null, 'http://example.com/UnknownPolicy');
+
+        expect(callWriteUsernameIdentityToken($session, $this->username, $this->password, $this->serverNonce))->not->toContain($this->password);
     });
 });

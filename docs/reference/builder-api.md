@@ -109,6 +109,18 @@ closing](../connection/opening-and-closing.md#security-token-renewal).
 method calls. See [Limits per
 operation](../connection/timeouts-and-retry.md#limits-per-operation).
 
+<!-- @method name="setMaxMessageSize(int \$bytes): self" returns="self" visibility="public" -->
+
+`setMaxMessageSize()` limits the size of a response. Default 16 MiB; `0`
+means no limit. See [Maximum response size](../connection/timeouts-and-retry.md#maximum-response-size).
+
+<!-- @method name="setMaxPages(int \$pages, int \$emptyPages = 100): self" returns="self" visibility="public" -->
+
+`setMaxPages()` limits the result pages followed for one node by
+`browseAll()`, `browseRecursive()` and the history reads. Default 10,000
+pages in total and 100 empty pages in a row; `0` means no limit. Beyond a
+limit they throw a `ProtocolException`.
+
 Defaults: timeout `5.0` s, retry `0`, batch size auto-detected from
 the server's `MaxNodesPerRead` / `MaxNodesPerWrite` operational limits.
 See [Connection · Timeouts and retry](../connection/timeouts-and-retry.md).

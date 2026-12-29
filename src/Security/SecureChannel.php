@@ -10,9 +10,11 @@ use PhpOpcua\Client\Encoding\BinaryEncoder;
 use PhpOpcua\Client\Exception\MessageTypeException;
 use PhpOpcua\Client\Exception\ProtocolException;
 use PhpOpcua\Client\Exception\SecurityException;
+use PhpOpcua\Client\Exception\ServiceException;
 use PhpOpcua\Client\Exception\SignatureVerificationException;
 use PhpOpcua\Client\Protocol\MessageHeader;
 use PhpOpcua\Client\Types\NodeId;
+use PhpOpcua\Client\Types\StatusCode;
 
 class SecureChannel
 {
@@ -373,6 +375,9 @@ class SecureChannel
         $innerDecoder->readInt64();
         $innerDecoder->readUInt32();
         $statusCode = $innerDecoder->readUInt32();
+        if (StatusCode::isBad($statusCode)) {
+            throw new ServiceException('OpenSecureChannel failed: ' . StatusCode::getName($statusCode), $statusCode);
+        }
         $innerDecoder->readByte();
         $stringTableLen = $innerDecoder->readInt32();
         for ($i = 0; $i < max(0, $stringTableLen); $i++) {

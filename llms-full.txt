@@ -171,6 +171,8 @@ $client->reconnect();          // re-establishes using last URL
 $builder = ClientBuilder::create();
 $builder->setAutoRetry(3); // retry up to 3 times on connection failure
 $builder->setOperationRetries(write: 0, call: 0); // never repeat writes and method calls when the response is lost; null = setAutoRetry()
+$builder->setMaxMessageSize(16 * 1024 * 1024); // largest response accepted, in bytes (default 16 MiB, 0 = unlimited)
+$builder->setMaxPages(10000, 100); // pages, and empty pages in a row, followed by browseAll() and history reads (0 = unlimited)
 ```
 
 ### Reconnection & Data Recovery

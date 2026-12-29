@@ -102,6 +102,10 @@ interface ClientKernelInterface
 
     public function getDefaultBrowseMaxDepth(): int;
 
+    public function getMaxPages(): int;
+
+    public function getMaxEmptyPages(): int;
+
     public function isAutoDetectWriteType(): bool;
 
     public function isReadMetadataCache(): bool;

@@ -7,7 +7,9 @@ namespace PhpOpcua\Client\Wire;
 use BackedEnum;
 use DateTimeImmutable;
 use PhpOpcua\Client\Exception\EncodingException;
+use TypeError;
 use UnitEnum;
+use ValueError;
 
 /**
  * Allowlist of typed values that may traverse a JSON IPC boundary. Also the
@@ -224,7 +226,11 @@ final class WireTypeRegistry
             }
 
             if (is_subclass_of($enumClass, BackedEnum::class)) {
-                return $enumClass::from($value['v']);
+                try {
+                    return $enumClass::from($value['v']);
+                } catch (ValueError|TypeError $e) {
+                    throw new EncodingException(sprintf('Invalid enum wire payload for "%s": unknown value.', $typeId), 0, $e);
+                }
             }
 
             $caseName = $value['v'];

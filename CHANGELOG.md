@@ -1,28 +1,114 @@
 # Changelog
 
-## [Unreleased]
+## [v4.7.0] - 2026-12-29 Hardening
+
+This release fixes two vulnerabilities: a user password that could be sent in
+clear text (4.3.2 to 4.6.0) and the session authentication token written to the
+logs (4.0.1 to 4.6.0). Upgrading is recommended for everyone.
+
+Thanks to [@andreybolonin](https://github.com/andreybolonin) for #11, #12, #13,
+#14, #15, #18 and #19.
+
+### Upgrade notes
+
+- **`TrustPolicy::Full` now requires a CA certificate.** Pass it as the third
+  argument of `setClientCertificate()`, or the connection is refused.
+- **Some username logins are now refused** with a `SecurityException`: see the
+  first entry under Security. If the server offers an unencrypted user token
+  policy on a `Sign` endpoint, connect with `SignAndEncrypt`.
+- **Responses larger than 16 MiB are refused.** Raise the limit with
+  `ClientBuilder::setMaxMessageSize()` if you read very large values.
+- **`session_id` in the log context has a different value.** Treat logs written
+  by earlier versions as sensitive.
+- **Cache keys have a new format.** Entries written by earlier versions are
+  ignored and expire with their TTL: flush persistent caches without a TTL.
+- **Custom implementations** of `ClientBuilderInterface` must add
+  `setOperationRetries()`, `setMaxMessageSize()` and `setMaxPages()`; those of
+  `ClientKernelInterface` must add the new `executeWithRetry()` parameter,
+  `getMaxPages()` and `getMaxEmptyPages()`.
+
+### Security
+
+- **The password is no longer sent in clear text when encryption was
+  expected.** The user token policy comes from discovery, which is not
+  authenticated, so a man in the middle could make a client in `Sign` mode send
+  a readable password. On `SecurityPolicy::None` it also happened when the token
+  policy required encryption but the server left out its certificate or nonce,
+  or when the token policy was unknown. The client now throws a
+  `SecurityException`.
+- **The authentication token is no longer logged.** `session_id` in the log
+  context was the token itself, in every log line written while a session was
+  open. It is now the public session identifier, or `null` for a session resumed
+  from another client.
+- **Limits on what a server can make the client allocate.** Responses are
+  limited to 16 MiB, and nested diagnostics and extension objects to 64 levels.
+  Without them, a malicious server could exhaust the memory of the process.
+- **Endless result pages are stopped.** `browseAll()`, `browseRecursive()` and
+  the history reads throw a `ProtocolException` after 100 empty pages in a row
+  or 10,000 pages in total. A faulty or malicious server could keep them running
+  forever. `ClientBuilder::setMaxPages()` changes the limits.
+- **Passwords are hidden in stack traces.** They are marked with
+  `#[\SensitiveParameter]`, as are messages before encryption and sending, so an
+  exception no longer carries them to logs or error trackers.
+- **`TrustPolicy::Full` no longer skips the chain verification** when the CA
+  certificate is missing or cannot be read.
+- **Short server keys are logged.** A server key shorter than the security
+  policy requires produces a warning; the connection goes on.
 
 ### Added
 
-- PHP 8.6 in the unit and integration test matrices.
-- `ClientBuilder::setOperationRetries(read, write, call)` overrides `setAutoRetry()` for reads, writes and method calls. With `write: 0, call: 0` a command whose response was lost is not sent again.
-- `ClientKernelInterface::executeWithRetry()` accepts an optional `Kernel\RetryOperation`, and `ClientBuilderInterface` declares `setOperationRetries()`. Additive for callers; third-party implementations of the two interfaces must add them.
-
-### Fixed
-
-- Reject malformed numeric NodeIds and out-of-range namespace indexes and identifiers.
-- Preserve fractional TCP read timeouts for outgoing and reverse connections.
-- Preserve microseconds when converting DateTime values to and from OPC UA ticks.
-- Encode DateTime values before 1601 as 0 and after the year 9999 as the maximum Int64, instead of negative or overflowed ticks.
-- Invalidate all cached operation variants for the specified node and endpoint. Existing node cache entries will be repopulated after upgrading.
-- Honor explicit zero and negative TTLs in both built-in caches while preserving unlimited storage for a default TTL of zero.
-- `invalidateCache()` now removes the cached entries of the node. It looked for keys in a different format from the stored ones, so it never deleted anything. It covers every browse variant, resolved paths, metadata and write types, on the built-in caches and on any PSR-16 store.
-- Cache keys use only characters allowed by PSR-16. The old `:` separator made Symfony's `Psr16Cache` throw when PHP assertions are enabled.
+- **Retry limits per operation.** `ClientBuilder::setOperationRetries(read,
+  write, call)` overrides `setAutoRetry()` for reads, writes and method calls.
+  With `write: 0, call: 0` a command whose response was lost is not sent again.
+  Expired sessions are still recreated (#13).
+- **`Kernel\RetryOperation`**, an optional argument of
+  `ClientKernelInterface::executeWithRetry()` that lets custom modules follow
+  those limits.
+- **`ClientBuilder::setMaxMessageSize()`** sets the largest response accepted,
+  in bytes; `0` removes the limit.
+- **`ClientBuilder::setMaxPages()`** sets how many result pages `browseAll()`,
+  `browseRecursive()` and the history reads follow for one node, and how many
+  empty ones in a row; `0` removes a limit.
+- **PHP 8.6** in the unit and integration test matrices (#11).
 
 ### Changed
 
-- Cache keys have a new format, for example `opcua.{node_hash}.browse.0.1.0`. Entries written by earlier versions are ignored and expire with their TTL: flush persistent caches without a TTL when upgrading.
-- `CacheHit` and `CacheMiss` expose `operation` and `nodeId`, as already documented.
+- **Cache keys use only characters allowed by PSR-16**, for example
+  `opcua.{node_hash}.browse.0.1.0`. The old `:` separator made Symfony's
+  `Psr16Cache` throw when PHP assertions are enabled.
+- `CacheHit` and `CacheMiss` expose `operation` and `nodeId`, as already
+  documented.
+
+### Fixed
+
+- **`Aes256_Sha256_RsaPss` works.** It used PKCS#1 v1.5 signatures and
+  OAEP-SHA1, so servers refused the connection. It requires PHP 8.5; earlier
+  versions get an explicit `SecurityException`.
+- **`invalidateCache()` removes the cached entries of the node.** It looked for
+  keys in a different format from the stored ones, so it never deleted anything.
+  It covers every browse variant, resolved paths, metadata and write types, on
+  the built-in caches and on any PSR-16 store (#15).
+- **`browse()` and `browseAll()` cache results per reference type.** Browsing a
+  node by one type could return the cached references of another.
+- **DateTime conversions keep microseconds** in both directions (#19). Values
+  before 1601 are encoded as 0 and values after the year 9999 as the maximum
+  Int64, instead of negative or overflowed ticks.
+- **Malformed numeric NodeIds are rejected**, as are out-of-range namespace
+  indexes and identifiers (#18).
+- **Fractional TCP read timeouts are honoured** for outgoing and reverse
+  connections (#12).
+- **Explicit zero and negative TTLs expire the entry** in both built-in caches.
+  A default TTL of zero still means unlimited storage (#14).
+- **Discovery accepts responses split into chunks.** Connecting with security
+  could fail when the server's endpoint list was larger than 64 KB. An error or
+  an aborted response during discovery is now reported as a `ServiceException`.
+- After a failed `reconnect()` the client is no longer reported as connected.
+- An ECC user certificate signs the session with the raw signature format that
+  OPC UA requires.
+- A bad status in the OpenSecureChannel response is reported as a
+  `ServiceException`.
+- Cached values that no longer decode are discarded instead of raising a PHP
+  error.
 
 ## [v4.6.0] - 2026-09-17 Self-Healing
 

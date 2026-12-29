@@ -11,7 +11,9 @@ use PhpOpcua\Client\Event\HistoryDataUpdated;
 use PhpOpcua\Client\Event\HistoryEventDeleted;
 use PhpOpcua\Client\Event\HistoryEventUpdated;
 use PhpOpcua\Client\Exception\ConnectionException;
+use PhpOpcua\Client\Exception\ProtocolException;
 use PhpOpcua\Client\Exception\ServiceException;
+use PhpOpcua\Client\Module\ContinuationLimit;
 use PhpOpcua\Client\Module\ServiceModule;
 use PhpOpcua\Client\Protocol\SessionService;
 use PhpOpcua\Client\Types\DataValue;
@@ -527,12 +529,14 @@ class HistoryModule extends ServiceModule
      * @param int $maxValues Maximum values to return, or 0 for all.
      * @return DataValue[]
      *
+     * @throws ProtocolException If the server never ends the sequence of pages.
      * @throws ServiceException If the server returns an error response.
      */
     private function readHistoryPages(Closure $encodeRequest, int $maxValues): array
     {
         $values = [];
         $continuationPoint = null;
+        $limit = new ContinuationLimit($this->kernel->getMaxPages(), $this->kernel->getMaxEmptyPages());
 
         do {
             $this->kernel->send($encodeRequest($continuationPoint, false));
@@ -540,6 +544,9 @@ class HistoryModule extends ServiceModule
             $page = $this->historyReadService()->decodeHistoryReadResponseWithContinuation($decoder);
             array_push($values, ...$page['values']);
             $continuationPoint = $page['continuationPoint'];
+            if ($continuationPoint !== null) {
+                $limit->addPage(count($page['values']));
+            }
         } while ($continuationPoint !== null && ($maxValues === 0 || count($values) < $maxValues));
 
         if ($continuationPoint !== null) {

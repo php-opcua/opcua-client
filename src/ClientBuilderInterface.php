@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PhpOpcua\Client;
 
+use PhpOpcua\Client\Module\ContinuationLimit;
 use PhpOpcua\Client\Module\ServiceModule;
 use PhpOpcua\Client\Repository\ExtensionObjectRepository;
 use PhpOpcua\Client\Repository\GeneratedTypeRegistrar;
@@ -15,6 +16,7 @@ use PhpOpcua\Client\TrustStore\TrustStoreInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
 use Psr\SimpleCache\CacheInterface;
+use SensitiveParameter;
 
 /**
  * Contract for building and configuring an OPC UA client before connecting.
@@ -111,7 +113,7 @@ interface ClientBuilderInterface
      * @param string $password The password.
      * @return self
      */
-    public function setUserCredentials(string $username, string $password): self;
+    public function setUserCredentials(string $username, #[SensitiveParameter] string $password): self;
 
     /**
      * Set the trust store for server certificate validation.
@@ -365,6 +367,33 @@ interface ClientBuilderInterface
      * @return static
      */
     public function replaceModule(string $moduleClass, ServiceModule $replacement): static;
+
+    /**
+     * Set the largest response the client accepts, in bytes. The default is 16 MiB.
+     *
+     * The limit is announced to the server and enforced while its message chunks are assembled,
+     * so that a server cannot exhaust the memory of the process.
+     *
+     * @param int $bytes Maximum size in bytes; 0 removes the limit.
+     * @return self
+     *
+     * @throws \InvalidArgumentException If the size is negative.
+     */
+    public function setMaxMessageSize(int $bytes): self;
+
+    /**
+     * Limit the result pages followed by browseAll(), browseRecursive() and the history reads.
+     *
+     * Beyond a limit they throw a ProtocolException, so that a server that never ends the sequence
+     * cannot keep them running forever.
+     *
+     * @param int $pages Pages accepted in total for one node; 0 removes the limit.
+     * @param int $emptyPages Empty pages in a row that stop the sequence; 0 removes the limit.
+     * @return self
+     *
+     * @throws \InvalidArgumentException If a limit is negative.
+     */
+    public function setMaxPages(int $pages, int $emptyPages = ContinuationLimit::MAX_EMPTY_PAGES): self;
 
     /**
      * Set a custom wire transport for the resulting {@see Client}.

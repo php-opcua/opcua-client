@@ -6,6 +6,7 @@ namespace PhpOpcua\Client\Transport;
 
 use PhpOpcua\Client\Exception\ConnectionException;
 use PhpOpcua\Client\Exception\ProtocolException;
+use SensitiveParameter;
 
 /**
  * TCP socket transport for OPC UA binary protocol communication.
@@ -93,7 +94,7 @@ class TcpTransport implements ClientTransportInterface
     /**
      * @param string $data
      */
-    public function send(string $data): void
+    public function send(#[SensitiveParameter] string $data): void
     {
         if ($this->socket === null) {
             throw new ConnectionException(self::NOT_CONNECTED);

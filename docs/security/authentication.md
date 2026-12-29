@@ -77,6 +77,17 @@ allows it; do not use it. If your server does not offer at least
 anonymous endpoint until it's fixed.
 <!-- @endcallout -->
 
+The token policy comes from discovery, which is not authenticated. The
+client therefore throws a `SecurityException` instead of sending a
+readable password when:
+
+- the token policy requires encryption but the server provides no
+  certificate or nonce;
+- the token policy is unknown and the channel has no security;
+- the server asks for an unencrypted password on a channel in `Sign`
+  mode. With `SignAndEncrypt` it is accepted, because the channel
+  already encrypts it.
+
 ### Policy ID discovery
 
 Each `UserTokenPolicy` the server publishes has a unique `policyId`

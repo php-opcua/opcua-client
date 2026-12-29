@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PhpOpcua\Client;
 
+use InvalidArgumentException;
 use PhpOpcua\Client\ClientBuilder\ManagesAutoRetryTrait;
 use PhpOpcua\Client\ClientBuilder\ManagesBatchingTrait;
 use PhpOpcua\Client\ClientBuilder\ManagesBrowseDepthTrait;
@@ -15,6 +16,7 @@ use PhpOpcua\Client\ClientBuilder\ManagesTrustStoreTrait;
 use PhpOpcua\Client\Event\NullEventDispatcher;
 use PhpOpcua\Client\Module\Aggregate\AggregateModule;
 use PhpOpcua\Client\Module\Browse\BrowseModule;
+use PhpOpcua\Client\Module\ContinuationLimit;
 use PhpOpcua\Client\Module\FileTransfer\FileTransferModule;
 use PhpOpcua\Client\Module\History\HistoryModule;
 use PhpOpcua\Client\Module\ModuleRegistry;
@@ -25,12 +27,14 @@ use PhpOpcua\Client\Module\ServiceModule;
 use PhpOpcua\Client\Module\Subscription\SubscriptionModule;
 use PhpOpcua\Client\Module\TranslateBrowsePath\TranslateBrowsePathModule;
 use PhpOpcua\Client\Module\TypeDiscovery\TypeDiscoveryModule;
+use PhpOpcua\Client\Protocol\HelloMessage;
 use PhpOpcua\Client\Repository\ExtensionObjectRepository;
 use PhpOpcua\Client\Security\SecurityMode;
 use PhpOpcua\Client\Security\SecurityPolicy;
 use PhpOpcua\Client\Transport\ClientTransportInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use SensitiveParameter;
 
 /**
  * OPC UA client builder. Configures security, credentials, cache, and other options before connecting.
@@ -80,6 +84,12 @@ class ClientBuilder implements ClientBuilderInterface
     private ModuleRegistry $moduleRegistry;
 
     private ?ClientTransportInterface $transport = null;
+
+    private int $maxMessageSize = HelloMessage::DEFAULT_MAX_MESSAGE_SIZE;
+
+    private int $maxPages = ContinuationLimit::MAX_PAGES;
+
+    private int $maxEmptyPages = ContinuationLimit::MAX_EMPTY_PAGES;
 
     /**
      * Create a new client builder instance.
@@ -193,6 +203,52 @@ class ClientBuilder implements ClientBuilderInterface
     }
 
     /**
+     * Set the largest response the client accepts, in bytes. The default is 16 MiB.
+     *
+     * The limit is announced to the server and enforced while its message chunks are assembled,
+     * so that a server cannot exhaust the memory of the process.
+     *
+     * @param int $bytes Maximum size in bytes; 0 removes the limit.
+     * @return self
+     *
+     * @throws InvalidArgumentException If the size is negative.
+     */
+    public function setMaxMessageSize(int $bytes): self
+    {
+        if ($bytes < 0) {
+            throw new InvalidArgumentException('The maximum message size cannot be negative');
+        }
+
+        $this->maxMessageSize = $bytes;
+
+        return $this;
+    }
+
+    /**
+     * Limit the result pages followed by browseAll(), browseRecursive() and the history reads.
+     *
+     * Beyond a limit they throw a ProtocolException, so that a server that never ends the sequence
+     * cannot keep them running forever.
+     *
+     * @param int $pages Pages accepted in total for one node; 0 removes the limit.
+     * @param int $emptyPages Empty pages in a row that stop the sequence; 0 removes the limit.
+     * @return self
+     *
+     * @throws InvalidArgumentException If a limit is negative.
+     */
+    public function setMaxPages(int $pages, int $emptyPages = ContinuationLimit::MAX_EMPTY_PAGES): self
+    {
+        if ($pages < 0 || $emptyPages < 0) {
+            throw new InvalidArgumentException('The page limits cannot be negative');
+        }
+
+        $this->maxPages = $pages;
+        $this->maxEmptyPages = $emptyPages;
+
+        return $this;
+    }
+
+    /**
      * Set a custom wire transport for the resulting {@see Client}.
      *
      * When unset (the default), the client uses {@see Transport\TcpTransport}.
@@ -271,7 +327,7 @@ class ClientBuilder implements ClientBuilderInterface
      * @param string $password The password.
      * @return self
      */
-    public function setUserCredentials(string $username, string $password): self
+    public function setUserCredentials(string $username, #[SensitiveParameter] string $password): self
     {
         $this->username = $username;
         $this->password = $password;
@@ -365,6 +421,9 @@ class ClientBuilder implements ClientBuilderInterface
             reactivateSession: $this->reactivateSession,
             resumeSession: $this->resumeSessionState,
             operationRetries: $this->operationRetries,
+            maxMessageSize: $this->maxMessageSize,
+            maxPages: $this->maxPages,
+            maxEmptyPages: $this->maxEmptyPages,
         );
     }
 }

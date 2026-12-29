@@ -9,6 +9,7 @@ use PhpOpcua\Client\Exception\HandshakeException;
 use PhpOpcua\Client\Exception\MessageTypeException;
 use PhpOpcua\Client\Exception\ProtocolException;
 use PhpOpcua\Client\Exception\SecurityException;
+use PhpOpcua\Client\Exception\ServiceException;
 use PhpOpcua\Client\Module\Browse\GetEndpointsService;
 use PhpOpcua\Client\Protocol\AcknowledgeMessage;
 use PhpOpcua\Client\Protocol\HelloMessage;
@@ -37,7 +38,7 @@ trait ManagesHandshakeTrait
      */
     private function doHandshake(string $endpointUrl): void
     {
-        $hello = new HelloMessage(endpointUrl: $endpointUrl);
+        $hello = new HelloMessage(maxMessageSize: $this->maxMessageSize, endpointUrl: $endpointUrl);
         $this->logger->debug('Sending HEL message to {url}', $this->logContext(['url' => $endpointUrl]));
         $this->transport->send($hello->encode());
 
@@ -90,9 +91,8 @@ trait ManagesHandshakeTrait
         $this->logger->debug('Discovery GetEndpoints request for {url}', $this->logContext(['url' => $endpointUrl]));
         $discoveryTransport->send($request);
 
-        $response = $discoveryTransport->receive();
+        $responseBody = $this->receiveDiscoveryResponse($discoveryTransport);
         $this->logger->debug('Discovery GetEndpoints response received', $this->logContext());
-        $responseBody = substr($response, MessageHeader::HEADER_SIZE + 4);
         $decoder = new BinaryDecoder($responseBody);
         $endpoints = $getEndpointsService->decodeGetEndpointsResponse($decoder);
 
@@ -103,6 +103,47 @@ trait ManagesHandshakeTrait
         if ($requireCertificate && $this->serverCertDer === null) {
             throw new SecurityException('Could not obtain server certificate from GetEndpoints');
         }
+    }
+
+    /**
+     * Receive a response on the unsecured discovery channel, assembling its chunks.
+     *
+     * @param ClientTransportInterface $transport The temporary transport.
+     * @return string The response body, starting with the sequence header.
+     *
+     * @throws ServiceException If the server returned an ERR message or aborted the response.
+     * @throws ProtocolException If a chunk is truncated or belongs to a different request, or the response is too large.
+     */
+    private function receiveDiscoveryResponse(ClientTransportInterface $transport): string
+    {
+        $body = '';
+        $requestId = null;
+
+        do {
+            $chunk = $transport->receive();
+            $this->assertNotErrorMessage($chunk);
+            $chunkType = $chunk[3] ?? 'F';
+            $chunkBody = substr($chunk, MessageHeader::HEADER_SIZE + 4);
+            $chunkRequestId = $this->readChunkRequestId($chunkBody);
+            $requestId ??= $chunkRequestId;
+
+            if ($chunkRequestId !== $requestId) {
+                throw new ProtocolException(sprintf('Message chunk for request %d received while assembling request %d', $chunkRequestId, $requestId));
+            }
+
+            if ($chunkType === 'A') {
+                throw $this->abortException($chunkBody);
+            }
+
+            $body .= $body === '' ? $chunkBody : substr($chunkBody, 12);
+
+            if ($chunkType === 'C' && $this->maxMessageSize > 0 && strlen($body) > $this->maxMessageSize) {
+                $transport->close();
+                throw new ProtocolException("Response larger than the maximum message size of {$this->maxMessageSize} bytes");
+            }
+        } while ($chunkType === 'C');
+
+        return $body;
     }
 
     /**
@@ -117,7 +158,7 @@ trait ManagesHandshakeTrait
     private function performDiscoveryHandshake(ClientTransportInterface $transport, string $endpointUrl): SessionService
     {
         $this->logger->debug('Discovery HEL for {url}', $this->logContext(['url' => $endpointUrl]));
-        $helloMessage = new HelloMessage(endpointUrl: $endpointUrl);
+        $helloMessage = new HelloMessage(maxMessageSize: $this->maxMessageSize, endpointUrl: $endpointUrl);
         $transport->send($helloMessage->encode());
         $helloResponse = $transport->receive();
         $helloDecoder = new BinaryDecoder($helloResponse);

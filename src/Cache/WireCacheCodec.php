@@ -8,6 +8,7 @@ use JsonException;
 use PhpOpcua\Client\Exception\CacheCorruptedException;
 use PhpOpcua\Client\Exception\EncodingException;
 use PhpOpcua\Client\Wire\WireTypeRegistry;
+use Throwable;
 
 /**
  * Default {@see CacheCodecInterface} backed by the project's
@@ -61,7 +62,7 @@ final readonly class WireCacheCodec implements CacheCodecInterface
 
         try {
             return $this->registry->decode($decoded);
-        } catch (EncodingException $e) {
+        } catch (Throwable $e) {
             throw new CacheCorruptedException('Cache payload failed wire allowlist check: ' . $e->getMessage(), 0, $e);
         }
     }

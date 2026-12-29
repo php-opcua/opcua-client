@@ -152,6 +152,10 @@ class FileTrustStore implements TrustStoreInterface
             }
         }
 
+        if ($policy === TrustPolicy::Full && $caCertPem === null) {
+            return new TrustResult(false, $fingerprint, 'No CA certificate available to verify the chain', $info['subject'], $info['notBefore'], $info['notAfter']);
+        }
+
         if ($policy === TrustPolicy::Full && $caCertPem !== null && ! $this->verifyCaChain($certDer, $caCertPem)) {
             return new TrustResult(false, $fingerprint, 'Certificate chain verification failed', $info['subject'], $info['notBefore'], $info['notAfter']);
         }
