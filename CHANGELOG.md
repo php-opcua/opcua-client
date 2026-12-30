@@ -1,5 +1,39 @@
 # Changelog
 
+## [v4.7.1] - 2026-12-30
+
+### Upgrade notes
+
+- **Enumerations are now read as PHP enums**, as documented, if you use
+  `loadGeneratedTypes()`. Code that relied on the integer must use `->value`.
+  The first `read()` of each `Int32` node also reads its DataType.
+
+### Fixed
+
+- **`browseRecursive()` no longer stops at a node that does not exist.** Servers,
+  UA-.NETStandard included, publish references to missing nodes, and one of them
+  was enough to lose the whole tree. Such a node is returned without children
+  and a warning is logged. Any other error is still raised.
+- **Null Variants are accepted.** They raised `Unknown variant type: 0`, so an
+  event with an empty field, a method with an empty output or a node without a
+  value made the whole response fail. A `DataValue` with a null Variant has no
+  value: `getValue()` and `type` are `null`.
+- **`loadGeneratedTypes()` maps enumerations.** The mappings are keyed by
+  DataType, but were looked up by the id of the node that was read, so they
+  never matched.
+- **Structures can be written.** `write()`, `writeMulti()` and `call()` encode
+  DTOs, arrays and decoded ExtensionObjects with the registered codecs, as
+  documented. A DTO raised an exception, and a decoded ExtensionObject was sent
+  with an empty body.
+
+### Added
+
+- `BuiltinType::Null`, the type of a Variant without a value.
+- Backed enums are accepted wherever their value is, for example in `write()`.
+- `ExtensionObjectRepository::findTypeIdFor()` and an optional repository in the
+  constructor of `BinaryEncoder`, which encodes nested structures with it.
+- `StatusCode::BadNodeIdInvalid`.
+
 ## [v4.7.0] - 2026-12-29 Hardening
 
 This release fixes two vulnerabilities: a user password that could be sent in

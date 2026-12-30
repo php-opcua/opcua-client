@@ -66,7 +66,7 @@ Several configuration surfaces are PHP 8.1 backed enums:
 
 | Enum                 | Cases                                              |
 | -------------------- | -------------------------------------------------- |
-| `BuiltinType`        | 25 cases — `Boolean`, `Int32`, `Double`, … See [Built-in types](./built-in-types.md). |
+| `BuiltinType`        | 25 data types — `Boolean`, `Int32`, `Double`, … See [Built-in types](./built-in-types.md). |
 | `NodeClass`          | 8 cases — `Object`, `Variable`, `Method`, …        |
 | `BrowseDirection`    | 3 cases — `Forward`, `Inverse`, `Both`             |
 | `ConnectionState`    | 3 cases — `Disconnected`, `Connected`, `Broken`    |

@@ -110,9 +110,11 @@ $eo->isRaw();                                      // body is populated but no c
 
 When a codec for `$eo->typeId` is registered (either by `discoverDataTypes()` or manually via `$client->getExtensionObjectRepository()->register($typeId, $codec)`, where `$codec` is an `ExtensionObjectCodec` instance or its fully-qualified class-string), `DataValue::getValue()` returns `$eo->value` directly instead of the `ExtensionObject` wrapper.
 
+Writing works the same way: `write()`, `writeMulti()` and `call()` accept the DTO or array of a registered codec. When the type cannot be told (array for a node without a value, array argument of `call()`), pass `new ExtensionObject($typeId, 1, value: $value)`.
+
 ## BuiltinType
 
-Enum of OPC UA's 25 built-in types.
+Enum of OPC UA's 25 built-in types, plus `Null` (0) for a `Variant` without a value. A `DataValue` without a value has `type === null`.
 
 ```php
 use PhpOpcua\Client\Types\BuiltinType;

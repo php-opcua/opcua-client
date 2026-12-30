@@ -1,6 +1,6 @@
 ---
 eyebrow: 'Docs · Types'
-lede:    'BuiltinType is the 25-case enum that names every primitive in OPC UA. This is the reference table — what each case means, how it maps to PHP, and what range it spans.'
+lede:    'BuiltinType is the enum that names every primitive in OPC UA. This is the reference table — what each case means, how it maps to PHP, and what range it spans.'
 
 see_also:
   - { href: './data-value-and-variant.md', meta: '6 min' }
@@ -49,6 +49,9 @@ This page is the field guide.
 | `DataValue`          | 23        | `DataValue`          | Nested DataValue                                 |
 | `Variant`            | 24        | `Variant`            | Nested Variant                                   |
 | `DiagnosticInfo`     | 25        | (rarely surfaced)    | Server diagnostic detail                         |
+
+`BuiltinType::Null` (0) is not a data type: it is the type of a `Variant`
+without a value, such as an empty event field or method output.
 
 ## Integer ranges
 

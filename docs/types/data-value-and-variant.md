@@ -42,7 +42,7 @@ $dv->sourceTimestamp;  // ?DateTimeImmutable
 ```
 <!-- @endcode-block -->
 
-The `type` property and the matching `getType()` accessor (both added in v4.4.0) are the canonical way to inspect the OPC UA data type of a read result. They return `null` only when the `DataValue` was constructed without a `Variant` (e.g. a `bad()` fault).
+The `type` property and the matching `getType()` accessor (both added in v4.4.0) are the canonical way to inspect the OPC UA data type of a read result. They return `null` when there is no value: the server sent none, or a null `Variant`.
 
 `getValue()` also handles two convenience cases:
 
@@ -72,7 +72,7 @@ arguments.
 ### Bad-status reads
 
 A `DataValue` with `BadNodeIdUnknown` or `BadAttributeIdInvalid` will
-still have a `value` field — usually a `Variant` of `Null`. Trust the
+usually have no value: `getValue()` returns `null`. Trust the
 status code, not the value:
 
 <!-- @code-block language="php" label="status before value" -->
@@ -247,7 +247,7 @@ only the underlying value, compare `$a->getValue() === $b->getValue()`.
 ## Common pitfalls
 
 - **`getValue()` on a Null Variant.** Returns `null`. Always check
-  `$dv->type !== BuiltinType::Null` before treating the value
+  `$dv->type !== null` before treating the value
   as present.
 - **Float comparisons.** OPC UA `Float` (single precision) → PHP
   `float` (double precision) round-trips lose precision. Compare with

@@ -7,6 +7,7 @@ namespace PhpOpcua\Client\Module\Browse;
 use PhpOpcua\Client\Encoding\BinaryDecoder;
 use PhpOpcua\Client\Event\NodeBrowsed;
 use PhpOpcua\Client\Exception\ConnectionException;
+use PhpOpcua\Client\Exception\ServiceException;
 use PhpOpcua\Client\Module\ContinuationLimit;
 use PhpOpcua\Client\Module\ServiceModule;
 use PhpOpcua\Client\Protocol\SessionService;
@@ -16,6 +17,7 @@ use PhpOpcua\Client\Types\EndpointDescription;
 use PhpOpcua\Client\Types\NodeClass;
 use PhpOpcua\Client\Types\NodeId;
 use PhpOpcua\Client\Types\ReferenceDescription;
+use PhpOpcua\Client\Types\StatusCode;
 use PhpOpcua\Client\Wire\WireTypeRegistry;
 
 /**
@@ -72,7 +74,7 @@ class BrowseModule extends ServiceModule
      * @return EndpointDescription[]
      *
      * @throws ConnectionException If the connection is lost during the request.
-     * @throws \PhpOpcua\Client\Exception\ServiceException If the server returns an error response.
+     * @throws ServiceException If the server returns an error response.
      */
     public function getEndpoints(string $endpointUrl, bool $useCache = true): array
     {
@@ -115,7 +117,7 @@ class BrowseModule extends ServiceModule
      *
      * @throws \PhpOpcua\Client\Exception\InvalidNodeIdException If a string parameter cannot be parsed as a NodeId.
      * @throws ConnectionException If the connection is lost during the request.
-     * @throws \PhpOpcua\Client\Exception\ServiceException If the server returns an error response.
+     * @throws ServiceException If the server returns an error response.
      */
     public function browse(NodeId|string $nodeId, BrowseDirection $direction = BrowseDirection::Forward, ?NodeId $referenceTypeId = null, bool $includeSubtypes = true, array $nodeClasses = [], bool $useCache = true): array
     {
@@ -150,7 +152,7 @@ class BrowseModule extends ServiceModule
      *
      * @throws \PhpOpcua\Client\Exception\InvalidNodeIdException If a string parameter cannot be parsed as a NodeId.
      * @throws ConnectionException If the connection is lost during the request.
-     * @throws \PhpOpcua\Client\Exception\ServiceException If the server returns an error response.
+     * @throws ServiceException If the server returns an error response.
      */
     public function browseWithContinuation(NodeId|string $nodeId, BrowseDirection $direction = BrowseDirection::Forward, ?NodeId $referenceTypeId = null, bool $includeSubtypes = true, array $nodeClasses = []): BrowseResultSet
     {
@@ -171,7 +173,7 @@ class BrowseModule extends ServiceModule
      * @return BrowseResultSet
      *
      * @throws ConnectionException If the connection is lost during the request.
-     * @throws \PhpOpcua\Client\Exception\ServiceException If the server returns an error response.
+     * @throws ServiceException If the server returns an error response.
      */
     public function browseNext(string $continuationPoint): BrowseResultSet
     {
@@ -205,7 +207,7 @@ class BrowseModule extends ServiceModule
      *
      * @throws \PhpOpcua\Client\Exception\InvalidNodeIdException If a string parameter cannot be parsed as a NodeId.
      * @throws ConnectionException If the connection is lost during the request.
-     * @throws \PhpOpcua\Client\Exception\ServiceException If the server returns an error response.
+     * @throws ServiceException If the server returns an error response.
      * @throws \PhpOpcua\Client\Exception\ProtocolException If the server never ends the sequence of pages.
      */
     public function browseAll(
@@ -242,6 +244,8 @@ class BrowseModule extends ServiceModule
     /**
      * Recursively browse the address space starting from a node, building a tree of BrowseNode objects.
      *
+     * A node that is referenced but does not exist on the server is returned without children.
+     *
      * @param NodeId|string $nodeId The root node to start browsing from.
      * @param BrowseDirection $direction The browse direction.
      * @param ?int $maxDepth Maximum recursion depth, or null to use the default.
@@ -252,7 +256,7 @@ class BrowseModule extends ServiceModule
      *
      * @throws \PhpOpcua\Client\Exception\InvalidNodeIdException If a string parameter cannot be parsed as a NodeId.
      * @throws ConnectionException If the connection is lost during the request.
-     * @throws \PhpOpcua\Client\Exception\ServiceException If the server returns an error response.
+     * @throws ServiceException If the server returns an error response.
      */
     public function browseRecursive(
         NodeId|string $nodeId,
@@ -348,7 +352,7 @@ class BrowseModule extends ServiceModule
             $visited[$nodeKey] = true;
 
             if ($currentDepth < $maxDepth) {
-                $children = $this->browseRecursiveInternal(
+                $children = $this->browseChildren(
                     $ref->nodeId,
                     $maxDepth,
                     $currentDepth + 1,
@@ -367,6 +371,37 @@ class BrowseModule extends ServiceModule
         }
 
         return $nodes;
+    }
+
+    /**
+     * Browse a node found in the tree. Servers do publish references to nodes that do not exist.
+     *
+     * @param NodeClass[] $nodeClasses
+     * @param array<string, true> $visited
+     * @return BrowseNode[]
+     *
+     * @throws ServiceException If the browse fails for any other reason.
+     */
+    private function browseChildren(
+        NodeId $nodeId,
+        int $maxDepth,
+        int $currentDepth,
+        BrowseDirection $direction,
+        ?NodeId $referenceTypeId,
+        bool $includeSubtypes,
+        array $nodeClasses,
+        array &$visited,
+    ): array {
+        try {
+            return $this->browseRecursiveInternal($nodeId, $maxDepth, $currentDepth, $direction, $referenceTypeId, $includeSubtypes, $nodeClasses, $visited);
+        } catch (ServiceException $e) {
+            if (! in_array($e->getStatusCode(), [StatusCode::BadNodeIdUnknown, StatusCode::BadNodeIdInvalid], true)) {
+                throw $e;
+            }
+            $this->kernel->log()->warning('Node {nodeId} is referenced but does not exist on the server', $this->kernel->logContext(['nodeId' => (string) $nodeId]));
+
+            return [];
+        }
     }
 
     /**

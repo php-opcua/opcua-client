@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace PhpOpcua\Client\Encoding;
 
+use BackedEnum;
 use DateTimeImmutable;
 use PhpOpcua\Client\Exception\EncodingException;
+use PhpOpcua\Client\Repository\ExtensionObjectRepository;
 use PhpOpcua\Client\Types\BuiltinType;
 use PhpOpcua\Client\Types\DataValue;
 use PhpOpcua\Client\Types\ExtensionObject;
@@ -23,6 +25,14 @@ class BinaryEncoder
     private const DATETIME_YEAR_10000_SECONDS = 265046774400;
 
     private string $buffer = '';
+
+    /**
+     * @param ?ExtensionObjectRepository $extensionObjectRepository Codecs for the ExtensionObjects that carry a decoded value.
+     */
+    public function __construct(
+        private readonly ?ExtensionObjectRepository $extensionObjectRepository = null,
+    ) {
+    }
 
     /**
      * Return the encoded byte buffer.
@@ -296,7 +306,7 @@ class BinaryEncoder
         $type = $variant->getType();
         $value = $variant->getValue();
 
-        if (is_array($value)) {
+        if (is_array($value) && $type !== BuiltinType::Null) {
             $dimensions = $variant->getDimensions();
             $encodingByte = $type->value | 0x80;
             if ($dimensions !== null) {
@@ -326,6 +336,7 @@ class BinaryEncoder
     public function writeVariantValue(BuiltinType $type, mixed $value): void
     {
         match ($type) {
+            BuiltinType::Null => $value === null ?: throw self::variantTypeMismatch($type, 'null', $value),
             BuiltinType::Boolean => $this->writeBoolean((bool) self::toScalar($type, $value)),
             BuiltinType::SByte => $this->writeSByte((int) self::toScalar($type, $value)),
             BuiltinType::Byte => $this->writeByte((int) self::toScalar($type, $value)),
@@ -360,10 +371,14 @@ class BinaryEncoder
     }
 
     /**
-     * Validate that a variant value is a scalar before casting it to the wire type.
+     * Validate that a variant value is a scalar, or an enum backed by one, before casting it to the wire type.
      */
     private static function toScalar(BuiltinType $type, mixed $value): bool|int|float|string
     {
+        if ($value instanceof BackedEnum) {
+            return $value->value;
+        }
+
         if (! is_scalar($value)) {
             throw self::variantTypeMismatch($type, 'a scalar', $value);
         }
@@ -410,16 +425,33 @@ class BinaryEncoder
 
     /**
      * @param ExtensionObject $value
+     *
+     * @throws EncodingException If the object carries a decoded value and no codec is registered for its type.
      */
     public function writeExtensionObject(ExtensionObject $value): void
     {
         $this->writeNodeId($value->typeId);
         $this->writeByte($value->encoding);
         if ($value->encoding === 0x01) {
-            $this->writeByteString($value->body);
+            $this->writeByteString($value->body ?? $this->encodeDecodedValue($value));
         } elseif ($value->encoding === 0x02) {
             $this->writeString($value->body);
         }
+    }
+
+    private function encodeDecodedValue(ExtensionObject $object): ?string
+    {
+        if ($object->value === null) {
+            return null;
+        }
+
+        $codec = $this->extensionObjectRepository?->get($object->typeId)
+            ?? throw new EncodingException("No codec registered for ExtensionObject type {$object->typeId}");
+
+        $body = new self($this->extensionObjectRepository);
+        $codec->encode($body, $object->value);
+
+        return $body->getBuffer();
     }
 
     /**

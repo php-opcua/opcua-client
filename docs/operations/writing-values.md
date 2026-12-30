@@ -28,8 +28,8 @@ The target node.
 <!-- @endparam -->
 <!-- @param name="$value" type="mixed" required -->
 The PHP value to write. Accepts `bool`, `int`, `float`, `string`,
-`DateTimeImmutable`, `NodeId`, `Variant`, `ExtensionObject`, and arrays
-of any of the above.
+`DateTimeImmutable`, `NodeId`, `Variant`, `ExtensionObject`, backed enums,
+structures (see below), and arrays of any of the above.
 <!-- @endparam -->
 <!-- @param name="$type" type="?BuiltinType" default="null" -->
 Override the OPC UA type used on the wire. When `null`, the library
@@ -194,6 +194,31 @@ $client->write('ns=2;s=Setpoints', [10.0, 20.0, 30.0], BuiltinType::Double);
 For mixed-type arrays, use `Variant` directly or write multiple
 individual values. See [Recipes · Writing typed
 arrays](../recipes/writing-typed-arrays.md).
+
+## Writing structures
+
+A structure whose codec is registered can be written as the PHP value the
+codec works with:
+
+<!-- @code-block language="php" label="structures" -->
+```php
+// A DTO: its type is that of the codec whose decode() returns this class.
+$client->write('ns=2;s=TipPosition', new Vector3D(1.0, 2.0, 3.0));
+
+// An array, for codecs that return arrays: the type is that of the value the node holds.
+$client->write('ns=2;s=TipPosition', ['x' => 1.0, 'y' => 2.0, 'z' => 3.0]);
+
+// The type given explicitly, for a node without a value or an argument of call().
+$client->write(
+    'ns=2;s=TipPosition',
+    new ExtensionObject(NodeId::numeric(2, 5001), 1, value: ['x' => 1.0, 'y' => 2.0, 'z' => 3.0]),
+    BuiltinType::ExtensionObject,
+);
+```
+<!-- @endcode-block -->
+
+If the type cannot be told, or no codec is registered for it, the write
+throws an `EncodingException` and nothing is sent.
 
 ## Write events
 

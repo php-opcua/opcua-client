@@ -244,11 +244,39 @@ describe('Variant encoding/decoding', function () {
     });
 
     it('throws EncodingException for unknown variant type on decode', function () {
-        // Type ID 0 is invalid for variant
-        $data = pack('C', 0);
-        $decoder = new BinaryDecoder($data);
-        expect(fn () => $decoder->readVariant())
-            ->toThrow(EncodingException::class);
+        foreach ([26, 0x3F, 0x80, 0x40] as $encodingByte) {
+            expect(fn () => (new BinaryDecoder(pack('CV', $encodingByte, 0)))->readVariant())
+                ->toThrow(EncodingException::class, 'Unknown variant type');
+        }
+    });
+
+    it('round-trips a null Variant, alone and between other values', function () {
+        $encoder = new BinaryEncoder();
+        $encoder->writeVariant(new Variant(BuiltinType::Null, null));
+        $encoder->writeVariant(new Variant(BuiltinType::Variant, [
+            new Variant(BuiltinType::Null, null),
+            new Variant(BuiltinType::Int32, 7),
+        ]));
+        expect($encoder->getBuffer()[0])->toBe("\x00");
+
+        $decoder = new BinaryDecoder($encoder->getBuffer());
+        $null = $decoder->readVariant();
+        expect($null->type)->toBe(BuiltinType::Null);
+        expect($null->value)->toBeNull();
+        expect($decoder->readVariant()->value[1]->value)->toBe(7);
+    });
+
+    it('refuses to encode a value as a null Variant', function (mixed $value) {
+        expect(fn () => (new BinaryEncoder())->writeVariant(new Variant(BuiltinType::Null, $value)))
+            ->toThrow(EncodingException::class, 'must be null');
+    })->with([[5], [[1, 2]]]);
+
+    it('reads a DataValue with a null Variant as a DataValue without value', function () {
+        $dataValue = (new BinaryDecoder("\x03\x00" . pack('V', 0x80000000)))->readDataValue();
+
+        expect($dataValue->getValue())->toBeNull();
+        expect($dataValue->type)->toBeNull();
+        expect($dataValue->statusCode)->toBe(0x80000000);
     });
 });
 

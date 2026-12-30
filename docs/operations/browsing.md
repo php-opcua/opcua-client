@@ -175,8 +175,10 @@ server's status. Against UA-.NETStandard:
 | `browse()` with an unknown `referenceTypeId`    | `BadReferenceTypeIdInvalid`   |
 | `browseNext()` with an unknown continuation point | `BadContinuationPointInvalid` |
 
-`browseAll()` and `browseRecursive()` raise the error of any browse they
-issue. A rejected browse is never cached. An existing node without
+`browseAll()` raises the error of any browse it issues. `browseRecursive()`
+does too, with one exception: a node found in the tree that does not exist
+on the server (`BadNodeIdUnknown`, `BadNodeIdInvalid`) is returned without
+children, and a warning is logged. A rejected browse is never cached. An existing node without
 children still returns an empty array.
 
 ## Caching

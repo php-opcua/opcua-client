@@ -23,7 +23,7 @@ interface GeneratedTypeRegistrar
     public function registerCodecs(ExtensionObjectRepository $repository): void;
 
     /**
-     * Return a mapping of NodeId strings to BackedEnum class names.
+     * Return a mapping of DataType NodeId strings to BackedEnum class names.
      *
      * @return array<string, class-string<\BackedEnum>>
      */

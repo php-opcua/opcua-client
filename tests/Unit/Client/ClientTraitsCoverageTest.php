@@ -12,6 +12,7 @@ use PhpOpcua\Client\Types\BuiltinType;
 use PhpOpcua\Client\Types\ConnectionState;
 use PhpOpcua\Client\Types\NodeId;
 use PhpOpcua\Client\Types\QualifiedName;
+use PhpOpcua\Client\Types\StatusCode;
 
 // ──────────────────────────────────────────────
 // Client.php: getters
@@ -161,6 +162,30 @@ describe('ManagesBrowseTrait operations', function () {
 
         expect($tree)->toHaveCount(1);
         expect($tree[0]->getDisplayName()->getText())->toBe('Server');
+    });
+
+    it('browseRecursive keeps a node that does not exist, without children', function (int $statusCode) {
+        $mock = new MockTransport();
+        $mock->addResponse(browseResponseMsg());
+        $mock->addResponse(browseStatusResponseMsg($statusCode));
+
+        $tree = setupConnectedClient($mock)->browseRecursive(NodeId::numeric(0, 85), maxDepth: 2);
+
+        expect($tree)->toHaveCount(1);
+        expect($tree[0]->hasChildren())->toBeFalse();
+    })->with([StatusCode::BadNodeIdUnknown, StatusCode::BadNodeIdInvalid]);
+
+    it('browseRecursive raises any other error of a nested browse, and every error of the first', function () {
+        $mock = new MockTransport();
+        $mock->addResponse(browseResponseMsg());
+        $mock->addResponse(browseStatusResponseMsg(0x801F0000));
+        expect(fn () => setupConnectedClient($mock)->browseRecursive(NodeId::numeric(0, 85), maxDepth: 2))
+            ->toThrow(ServiceException::class, 'BadUserAccessDenied');
+
+        $mock = new MockTransport();
+        $mock->addResponse(browseStatusResponseMsg(StatusCode::BadNodeIdUnknown));
+        expect(fn () => setupConnectedClient($mock)->browseRecursive(NodeId::numeric(0, 85), maxDepth: 2))
+            ->toThrow(ServiceException::class, 'BadNodeIdUnknown');
     });
 
     it('browseRecursive with maxDepth -1 uses MAX_BROWSE_RECURSIVE_DEPTH', function () {
@@ -1218,3 +1243,14 @@ describe('ManagesTypeDiscoveryTrait', function () {
         expect($registered)->toBe(0);
     });
 });
+
+function browseStatusResponseMsg(int $statusCode): string
+{
+    return buildMsgResponse(530, function (BinaryEncoder $e) use ($statusCode) {
+        $e->writeInt32(1);
+        $e->writeUInt32($statusCode);
+        $e->writeByteString(null);
+        $e->writeInt32(0);
+        $e->writeInt32(0);
+    });
+}

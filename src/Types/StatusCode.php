@@ -27,6 +27,8 @@ class StatusCode
 
     public const BadTooManyOperations = 0x80100000;
 
+    public const BadNodeIdInvalid = 0x80330000;
+
     public const BadNodeIdUnknown = 0x80340000;
 
     public const BadAttributeIdInvalid = 0x80350000;
@@ -167,7 +169,7 @@ class StatusCode
         0x00300000 => 'GoodClamped',
         0x80310000 => 'BadNoCommunication',
         0x80320000 => 'BadWaitingForInitialData',
-        0x80330000 => 'BadNodeIdInvalid',
+        self::BadNodeIdInvalid => 'BadNodeIdInvalid',
         self::BadNodeIdUnknown => 'BadNodeIdUnknown',
         self::BadAttributeIdInvalid => 'BadAttributeIdInvalid',
         self::BadIndexRangeInvalid => 'BadIndexRangeInvalid',

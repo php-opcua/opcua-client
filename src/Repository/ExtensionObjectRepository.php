@@ -6,6 +6,8 @@ namespace PhpOpcua\Client\Repository;
 
 use PhpOpcua\Client\Encoding\ExtensionObjectCodec;
 use PhpOpcua\Client\Types\NodeId;
+use ReflectionMethod;
+use ReflectionNamedType;
 
 /**
  * Registry for ExtensionObjectCodec instances, keyed by their OPC UA type NodeId.
@@ -62,6 +64,26 @@ class ExtensionObjectRepository
     public function has(NodeId $typeId): bool
     {
         return isset($this->codecs[$this->key($typeId)]);
+    }
+
+    /**
+     * Returns the type NodeId of the codec that decodes to the class of the given object.
+     *
+     * Only codecs whose `decode()` declares that class as its return type can be found.
+     *
+     * @param object $value
+     * @return ?NodeId Null when no codec declares the class.
+     */
+    public function findTypeIdFor(object $value): ?NodeId
+    {
+        foreach ($this->codecs as $typeId => $codec) {
+            $returnType = (new ReflectionMethod($codec, 'decode'))->getReturnType();
+            if ($returnType instanceof ReflectionNamedType && $returnType->getName() === $value::class) {
+                return NodeId::parse($typeId);
+            }
+        }
+
+        return null;
     }
 
     /**

@@ -37,6 +37,8 @@ types](../types/built-in-types.md).
 | `Float`           | 10    |                 |       |                  |       |
 | `Double`          | 11    |                 |       |                  |       |
 
+`Null` (0) is the type of a `Variant` without a value.
+
 `BuiltinType::from(11)` returns `BuiltinType::Double`.
 
 <!-- @divider eyebrow="NodeClass" -->

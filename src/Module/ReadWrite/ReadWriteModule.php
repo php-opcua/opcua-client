@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace PhpOpcua\Client\Module\ReadWrite;
 
+use BackedEnum;
 use PhpOpcua\Client\Builder\ReadMultiBuilder;
 use PhpOpcua\Client\Builder\WriteMultiBuilder;
 use PhpOpcua\Client\Cache\NodeCacheStore;
+use PhpOpcua\Client\Encoding\BinaryEncoder;
 use PhpOpcua\Client\Event\NodeValueRead;
 use PhpOpcua\Client\Event\NodeValueWriteFailed;
 use PhpOpcua\Client\Event\NodeValueWritten;
 use PhpOpcua\Client\Event\WriteTypeDetected;
 use PhpOpcua\Client\Event\WriteTypeDetecting;
 use PhpOpcua\Client\Exception\ConnectionException;
+use PhpOpcua\Client\Exception\EncodingException;
 use PhpOpcua\Client\Exception\WriteTypeDetectionException;
 use PhpOpcua\Client\Kernel\RetryOperation;
 use PhpOpcua\Client\Module\ServiceModule;
@@ -20,6 +23,7 @@ use PhpOpcua\Client\Protocol\SessionService;
 use PhpOpcua\Client\Types\AttributeId;
 use PhpOpcua\Client\Types\BuiltinType;
 use PhpOpcua\Client\Types\DataValue;
+use PhpOpcua\Client\Types\ExtensionObject;
 use PhpOpcua\Client\Types\NodeId;
 use PhpOpcua\Client\Types\StatusCode;
 use PhpOpcua\Client\Types\Variant;
@@ -37,6 +41,9 @@ class ReadWriteModule extends ServiceModule
     private ?WriteService $writeService = null;
 
     private ?CallService $callService = null;
+
+    /** @var array<string, ?class-string<BackedEnum>> Enum class of the nodes read on this connection. */
+    private array $enumClasses = [];
 
     public function register(): void
     {
@@ -59,6 +66,7 @@ class ReadWriteModule extends ServiceModule
         $this->readService = null;
         $this->writeService = null;
         $this->callService = null;
+        $this->enumClasses = [];
     }
 
     public function registerWireTypes(WireTypeRegistry $registry): void
@@ -145,11 +153,11 @@ class ReadWriteModule extends ServiceModule
     {
         $nodeId = $this->kernel->resolveNodeId($nodeId);
         $type = $this->resolveWriteType($nodeId, $type);
+        $variant = $this->encodeStructures(new Variant($type, $value), $nodeId);
 
-        return $this->kernel->executeWithRetry(function () use ($nodeId, $value, $type) {
+        return $this->kernel->executeWithRetry(function () use ($nodeId, $value, $type, $variant) {
             $this->kernel->ensureConnected();
 
-            $variant = new Variant($type, $value);
             $dataValue = new DataValue($variant);
 
             $requestId = $this->kernel->nextRequestId();
@@ -236,6 +244,7 @@ class ReadWriteModule extends ServiceModule
     {
         $objectId = $this->kernel->resolveNodeId($objectId);
         $methodId = $this->kernel->resolveNodeId($methodId);
+        $inputArguments = array_map(fn (Variant $argument) => $this->encodeStructures($argument), $inputArguments);
 
         return $this->kernel->executeWithRetry(function () use ($objectId, $methodId, $inputArguments) {
             $this->kernel->ensureConnected();
@@ -322,23 +331,20 @@ class ReadWriteModule extends ServiceModule
             return $dataValue;
         }, RetryOperation::Read);
 
-        return $this->applyEnumMapping($nodeId, $dataValue);
+        return $attributeId === AttributeId::Value ? $this->applyEnumMapping($nodeId, $dataValue) : $dataValue;
     }
 
     private function applyEnumMapping(NodeId $nodeId, DataValue $dataValue): DataValue
     {
-        $enumMappings = $this->kernel->getEnumMappings();
-        $nodeIdStr = (string) $nodeId;
-        if (! isset($enumMappings[$nodeIdStr])) {
-            return $dataValue;
-        }
-
         $rawValue = $dataValue->getValue();
-        if (! is_int($rawValue) && ! is_string($rawValue)) {
+        if ($this->kernel->getEnumMappings() === [] || (! is_int($rawValue) && ! is_string($rawValue))) {
             return $dataValue;
         }
 
-        $enumClass = $enumMappings[$nodeIdStr];
+        $enumClass = $this->enumClassOf($nodeId, $dataValue->type);
+        if ($enumClass === null) {
+            return $dataValue;
+        }
 
         try {
             $enumValue = $enumClass::from($rawValue);
@@ -352,6 +358,104 @@ class ReadWriteModule extends ServiceModule
         } catch (\ValueError) {
             return $dataValue;
         }
+    }
+
+    /**
+     * The mappings are keyed by DataType, which is read once for each Int32 node: enumerations are encoded as Int32.
+     *
+     * @return ?class-string<BackedEnum>
+     */
+    private function enumClassOf(NodeId $nodeId, ?BuiltinType $type): ?string
+    {
+        $mappings = $this->kernel->getEnumMappings();
+        $key = (string) $nodeId;
+        if (isset($mappings[$key])) {
+            return $mappings[$key];
+        }
+        if ($type !== BuiltinType::Int32) {
+            return null;
+        }
+
+        if (! array_key_exists($key, $this->enumClasses)) {
+            $dataType = $this->readMultiRaw([['nodeId' => $nodeId, 'attributeId' => AttributeId::DataType]])[0] ?? null;
+            $dataTypeId = $dataType?->getValue();
+            $this->enumClasses[$key] = $dataTypeId instanceof NodeId ? $mappings[(string) $dataTypeId] ?? null : null;
+        }
+
+        return $this->enumClasses[$key];
+    }
+
+    /**
+     * Turn the structures of a Variant into ExtensionObjects with an encoded body, using the registered codecs.
+     *
+     * @param Variant $variant
+     * @param ?NodeId $nodeId The node to be written, which tells the type of a structure given as an array.
+     * @return Variant
+     *
+     * @throws EncodingException If the type or the codec of a structure is not known.
+     */
+    private function encodeStructures(Variant $variant, ?NodeId $nodeId = null): Variant
+    {
+        if ($variant->type !== BuiltinType::ExtensionObject || $variant->value === null) {
+            return $variant;
+        }
+
+        $typeId = null;
+        $encode = function (mixed $value) use ($nodeId, &$typeId): ExtensionObject {
+            if (! $value instanceof ExtensionObject) {
+                $structureType = is_object($value) ? $this->kernel->getExtensionObjectRepository()->findTypeIdFor($value) : null;
+                $structureType ??= $typeId ??= $this->structureTypeOf($nodeId, $value);
+                $value = new ExtensionObject($structureType, 0x01, value: $value);
+            }
+
+            return $value->encoding === 0x01 && $value->body === null && $value->value !== null
+                ? $this->encodeStructure($value)
+                : $value;
+        };
+
+        $isList = is_array($variant->value) && array_is_list($variant->value);
+
+        return new Variant(
+            $variant->type,
+            $isList ? array_map($encode, $variant->value) : $encode($variant->value),
+            $variant->dimensions,
+        );
+    }
+
+    private function encodeStructure(ExtensionObject $object): ExtensionObject
+    {
+        $repository = $this->kernel->getExtensionObjectRepository();
+        $codec = $repository->get($object->typeId)
+            ?? throw new EncodingException("No codec registered for ExtensionObject type {$object->typeId}");
+
+        $encoder = new BinaryEncoder($repository);
+        $codec->encode($encoder, $object->value);
+
+        return new ExtensionObject($object->typeId, 0x01, $encoder->getBuffer());
+    }
+
+    /**
+     * The type of the structure that the node holds now.
+     *
+     * @throws EncodingException If it cannot be told, or if the value is an object of another class.
+     */
+    private function structureTypeOf(?NodeId $nodeId, mixed $value): NodeId
+    {
+        $unknown = 'Cannot tell the ExtensionObject type of a value of type ' . get_debug_type($value)
+            . ': register its codec, or pass new ExtensionObject($typeId, 1, value: $value)';
+        if ($nodeId === null || (! is_array($value) && ! is_object($value))) {
+            throw new EncodingException($unknown);
+        }
+
+        $current = ($this->readMultiRaw([['nodeId' => $nodeId]])[0] ?? null)?->getVariant()?->value;
+        if (is_array($current)) {
+            $current = $current[0] ?? null;
+        }
+        if (! $current instanceof ExtensionObject || (is_object($value) && ! $current->value instanceof $value)) {
+            throw new EncodingException($unknown);
+        }
+
+        return $current->typeId;
     }
 
     /**
@@ -417,7 +521,7 @@ class ReadWriteModule extends ServiceModule
         $writeItems = [];
         foreach ($items as $item) {
             $type = $this->resolveWriteType($item['nodeId'], $item['type'] ?? null);
-            $variant = new Variant($type, $item['value']);
+            $variant = $this->encodeStructures(new Variant($type, $item['value']), $item['nodeId']);
             $writeItems[] = [
                 'nodeId' => $item['nodeId'],
                 'dataValue' => new DataValue($variant),

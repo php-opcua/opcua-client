@@ -315,7 +315,7 @@ class BinaryDecoder
             $hasMultiDimensions = ($encodingByte & 0x40) !== 0;
 
             $type = BuiltinType::tryFrom($typeId);
-            if ($type === null) {
+            if ($type === null || ($type === BuiltinType::Null && $encodingByte !== 0)) {
                 throw new EncodingException("Unknown variant type: {$typeId}");
             }
 
@@ -347,9 +347,6 @@ class BinaryDecoder
     }
 
     /**
-     * @param BuiltinType $type
-     */
-    /**
      * Read a single value of the given BuiltinType from the buffer.
      *
      * @param BuiltinType $type The type to read.
@@ -358,6 +355,7 @@ class BinaryDecoder
     public function readVariantValue(BuiltinType $type): mixed
     {
         return match ($type) {
+            BuiltinType::Null => null,
             BuiltinType::Boolean => $this->readBoolean(),
             BuiltinType::SByte => $this->readSByte(),
             BuiltinType::Byte => $this->readByte(),
@@ -465,10 +463,16 @@ class BinaryDecoder
         }
     }
 
+    /**
+     * A null Variant is the same as no value.
+     */
     public function readDataValue(): DataValue
     {
         $mask = $this->readByte();
         $value = ($mask & 0x01) ? $this->readVariant() : null;
+        if ($value?->type === BuiltinType::Null) {
+            $value = null;
+        }
         $statusCode = ($mask & 0x02) ? $this->readUInt32() : 0;
         $sourceTimestamp = ($mask & 0x04) ? $this->readDateTime() : null;
         if ($mask & 0x10) {

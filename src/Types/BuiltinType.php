@@ -9,6 +9,8 @@ namespace PhpOpcua\Client\Types;
  */
 enum BuiltinType: int
 {
+    /** A Variant without a value. Not a data type of its own. */
+    case Null = 0;
     case Boolean = 1;
     case SByte = 2;
     case Byte = 3;
